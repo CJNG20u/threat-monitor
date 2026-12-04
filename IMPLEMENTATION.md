@@ -91,6 +91,7 @@ Target: single-container FastAPI + React PWA behind the existing external Caddy.
 | Synthetic ingestion benchmark | 5,000 events in ~0.58 s (~8,700 events/s local loopback) |
 | Idle container footprint | ~44 MB RSS, ~0.14% CPU after benchmark |
 | Agent idle | ~30 MB RSS at 1 s test polling |
+| Dependency audit | npm production audit: 0 vulnerabilities; backend `pip-audit`: no known vulnerabilities after upgrading FastAPI/Starlette/OpenTelemetry pins |
 
 The benchmark is a local synthetic loopback test, not a production log-volume
 promise. Real throughput depends on event size, database disk, retention and host
