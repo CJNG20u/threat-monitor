@@ -1,0 +1,6 @@
+{
+  "name": "xLab Threat Monitor",
+  "description": "Self-hosted cybersecurity SOC dashboard PWA visualizing global threat traffic, Caddy reverse proxy logs, firewall blocks, mTLS rejections, and SSH activity across VPS servers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

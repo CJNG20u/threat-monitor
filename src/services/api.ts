@@ -1,0 +1,296 @@
+import type {
+  AppSettings,
+  CaddyAnalyticsData,
+  CountryAnalyticsItem,
+  FirewallAnalyticsData,
+  IpIntelligenceData,
+  NewServerPayload,
+  OverviewData,
+  PortAnalyticsItem,
+  SecurityEvent,
+  SshAnalyticsData,
+  TimeRangeFilter,
+  TrafficSeriesPoint,
+  VpsServer,
+} from '../types/security';
+import {
+  buildMockCaddyAnalytics,
+  buildMockFirewallAnalytics,
+  buildMockIpIntelligence,
+  buildMockOverview,
+  buildMockSshAnalytics,
+  createServerFromPayload,
+  generateInitialEvents,
+  INITIAL_VPS_SERVERS,
+} from './mockEngine';
+
+export class BackendUnavailableError extends Error {
+  public readonly endpoint: string;
+  public readonly statusCode?: number;
+
+  constructor(endpoint: string, message: string, statusCode?: number) {
+    super(message);
+    this.name = 'BackendUnavailableError';
+    this.endpoint = endpoint;
+    this.statusCode = statusCode;
+  }
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  apiBaseUrl: import.meta.env.VITE_API_BASE_URL || '',
+  wsBaseUrl: import.meta.env.VITE_WS_BASE_URL || '',
+  demoMode: (import.meta.env.VITE_DEMO_MODE ?? 'true') !== 'false',
+  refreshIntervalSec: 15,
+  mapAnimationSpeed: 1,
+  dataRetentionDays: 30,
+  timezone: 'UTC',
+  notifications: {
+    bruteForceAlerts: true,
+    mtlsRejections: true,
+    serverOffline: true,
+    portScanBursts: false,
+  },
+  geoIpProvider: 'MaxMind GeoLite2 (Local)',
+  ipReputationProvider: 'None (Disabled)',
+  theme: 'dark',
+  privacyMode: false,
+};
+
+/**
+ * Centralized typed API service layer prepared for the self-hosted Python FastAPI backend.
+ *
+ * CRITICAL SECURITY & RELIABILITY INVARIANT:
+ * - Mock data is returned ONLY when `settings.demoMode === true`.
+ * - When `settings.demoMode === false`, all calls hit the configured same-origin or custom FastAPI endpoint.
+ * - If the real backend is unavailable, a BackendUnavailableError is thrown rather than silently substituting mock data.
+ */
+export class ThreatMonitorApi {
+  private settings: AppSettings;
+  private mockServers: VpsServer[] = [...INITIAL_VPS_SERVERS];
+  private mockEvents: SecurityEvent[] = generateInitialEvents(INITIAL_VPS_SERVERS, 180);
+
+  constructor(initialSettings: AppSettings) {
+    this.settings = initialSettings;
+  }
+
+  public updateSettings(next: AppSettings): void {
+    this.settings = next;
+  }
+
+  public getMockServers(): VpsServer[] {
+    return this.mockServers;
+  }
+
+  public getMockEvents(): SecurityEvent[] {
+    return this.mockEvents;
+  }
+
+  public prependMockEvents(events: SecurityEvent[]): void {
+    this.mockEvents = [...events, ...this.mockEvents].slice(0, 600);
+  }
+
+  private buildUrl(path: string, params?: Record<string, string | undefined>): string {
+    const base = this.settings.apiBaseUrl.trim().replace(/\/+$/, '');
+    const search = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') search.set(k, v);
+      });
+    }
+    const qs = search.toString();
+    return `${base}${path}${qs ? `?${qs}` : ''}`;
+  }
+
+  private timeParams(serverId: string, range: TimeRangeFilter): Record<string, string | undefined> {
+    return {
+      server_id: serverId,
+      range: range.preset,
+      start: range.preset === 'custom' ? range.customStart : undefined,
+      end: range.preset === 'custom' ? range.customEnd : undefined,
+    };
+  }
+
+  private async request<T>(path: string, init?: RequestInit, params?: Record<string, string | undefined>): Promise<T> {
+    const url = this.buildUrl(path, params);
+    try {
+      const response = await fetch(url, {
+        ...init,
+        credentials: 'same-origin', // Works seamlessly behind Caddy + mTLS same-origin proxy
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...(init?.headers || {}),
+        },
+      });
+      if (!response.ok) {
+        throw new BackendUnavailableError(
+          url,
+          `FastAPI backend returned HTTP ${response.status} for ${path}`,
+          response.status
+        );
+      }
+      return (await response.json()) as T;
+    } catch (err) {
+      if (err instanceof BackendUnavailableError) throw err;
+      throw new BackendUnavailableError(
+        url,
+        `Cannot reach backend endpoint ${url}. Verify your FastAPI service and Caddy mTLS proxy, or enable Demonstration Mode in Settings.`
+      );
+    }
+  }
+
+  // 1. GET /api/overview
+  public async getOverview(serverId: string, range: TimeRangeFilter): Promise<OverviewData> {
+    if (this.settings.demoMode) {
+      return buildMockOverview(this.mockServers, serverId, range);
+    }
+    return this.request<OverviewData>('/api/overview', undefined, this.timeParams(serverId, range));
+  }
+
+  // 2. GET /api/events
+  public async getEvents(serverId: string, range: TimeRangeFilter, limit = 200): Promise<SecurityEvent[]> {
+    if (this.settings.demoMode) {
+      return this.mockEvents
+        .filter((e) => serverId === 'all' || e.vpsId === serverId)
+        .slice(0, limit);
+    }
+    return this.request<SecurityEvent[]>('/api/events', undefined, {
+      ...this.timeParams(serverId, range),
+      limit: String(limit),
+    });
+  }
+
+  // 3. GET /api/events/live
+  public async getLiveEvents(serverId: string): Promise<SecurityEvent[]> {
+    if (this.settings.demoMode) {
+      return this.mockEvents
+        .filter((e) => serverId === 'all' || e.vpsId === serverId)
+        .slice(0, 40);
+    }
+    return this.request<SecurityEvent[]>('/api/events/live', undefined, { server_id: serverId });
+  }
+
+  // 4. GET /api/analytics/countries
+  public async getCountryAnalytics(serverId: string, range: TimeRangeFilter): Promise<CountryAnalyticsItem[]> {
+    if (this.settings.demoMode) {
+      return buildMockOverview(this.mockServers, serverId, range).topCountries;
+    }
+    return this.request<CountryAnalyticsItem[]>('/api/analytics/countries', undefined, this.timeParams(serverId, range));
+  }
+
+  // 5. GET /api/analytics/ports
+  public async getPortAnalytics(serverId: string, range: TimeRangeFilter): Promise<PortAnalyticsItem[]> {
+    if (this.settings.demoMode) {
+      return buildMockOverview(this.mockServers, serverId, range).topPorts;
+    }
+    return this.request<PortAnalyticsItem[]>('/api/analytics/ports', undefined, this.timeParams(serverId, range));
+  }
+
+  // 6. GET /api/analytics/traffic
+  public async getTrafficAnalytics(serverId: string, range: TimeRangeFilter): Promise<TrafficSeriesPoint[]> {
+    if (this.settings.demoMode) {
+      return buildMockOverview(this.mockServers, serverId, range).trafficSeries;
+    }
+    return this.request<TrafficSeriesPoint[]>('/api/analytics/traffic', undefined, this.timeParams(serverId, range));
+  }
+
+  // 7. GET /api/analytics/caddy
+  public async getCaddyAnalytics(
+    serverId: string,
+    range: TimeRangeFilter,
+    domain = 'all'
+  ): Promise<CaddyAnalyticsData> {
+    if (this.settings.demoMode) {
+      return buildMockCaddyAnalytics(this.mockServers, this.mockEvents, serverId, range, domain);
+    }
+    return this.request<CaddyAnalyticsData>('/api/analytics/caddy', undefined, {
+      ...this.timeParams(serverId, range),
+      domain,
+    });
+  }
+
+  // 8. GET /api/analytics/firewall
+  public async getFirewallAnalytics(serverId: string, range: TimeRangeFilter): Promise<FirewallAnalyticsData> {
+    if (this.settings.demoMode) {
+      return buildMockFirewallAnalytics(this.mockServers, this.mockEvents, serverId, range);
+    }
+    return this.request<FirewallAnalyticsData>('/api/analytics/firewall', undefined, this.timeParams(serverId, range));
+  }
+
+  // 9. GET /api/analytics/ssh
+  public async getSshAnalytics(serverId: string, range: TimeRangeFilter): Promise<SshAnalyticsData> {
+    if (this.settings.demoMode) {
+      return buildMockSshAnalytics(this.mockServers, this.mockEvents, serverId, range);
+    }
+    return this.request<SshAnalyticsData>('/api/analytics/ssh', undefined, this.timeParams(serverId, range));
+  }
+
+  // 10. GET /api/servers
+  public async getServers(): Promise<VpsServer[]> {
+    if (this.settings.demoMode) {
+      return [...this.mockServers];
+    }
+    return this.request<VpsServer[]>('/api/servers');
+  }
+
+  // 11. GET /api/servers/{id}
+  public async getServerById(id: string): Promise<VpsServer | null> {
+    if (this.settings.demoMode) {
+      return this.mockServers.find((s) => s.id === id) || null;
+    }
+    return this.request<VpsServer>(`/api/servers/${encodeURIComponent(id)}`);
+  }
+
+  public async addServer(payload: NewServerPayload): Promise<VpsServer> {
+    if (this.settings.demoMode) {
+      const created = createServerFromPayload(payload);
+      this.mockServers = [...this.mockServers, created];
+      return created;
+    }
+    return this.request<VpsServer>('/api/servers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async removeServer(id: string): Promise<void> {
+    if (this.settings.demoMode) {
+      this.mockServers = this.mockServers.filter((s) => s.id !== id);
+      return;
+    }
+    await this.request<void>(`/api/servers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  // 12. GET /api/ip/{address}
+  public async getIpIntelligence(address: string): Promise<IpIntelligenceData> {
+    if (this.settings.demoMode) {
+      return buildMockIpIntelligence(
+        address,
+        this.mockEvents,
+        this.mockServers,
+        this.settings.ipReputationProvider
+      );
+    }
+    return this.request<IpIntelligenceData>(`/api/ip/${encodeURIComponent(address)}`);
+  }
+
+  // 13. GET /api/settings
+  public async getSettings(): Promise<AppSettings> {
+    if (this.settings.demoMode) {
+      return { ...this.settings };
+    }
+    return this.request<AppSettings>('/api/settings');
+  }
+
+  // 14. PUT /api/settings
+  public async saveSettings(next: AppSettings): Promise<AppSettings> {
+    this.settings = next;
+    if (next.demoMode) {
+      return { ...next };
+    }
+    return this.request<AppSettings>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(next),
+    });
+  }
+}

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0a1124"/>
+      <stop offset="100%" stop-color="#050811"/>
+    </linearGradient>
+    <linearGradient id="shieldStroke" x1="96" y1="64" x2="416" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+    <linearGradient id="shieldFill" x1="256" y1="72" x2="256" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0e2a47" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#091326" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <!-- Outer Shield -->
+  <path
+    d="M256 64L404 118V244C404 344 338 418 256 448C174 418 108 344 108 244V118L256 64Z"
+    fill="url(#shieldFill)"
+    stroke="url(#shieldStroke)"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+  <!-- Inner Globe -->
+  <circle cx="256" cy="244" r="88" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="8"/>
+  <ellipse cx="256" cy="244" rx="44" ry="88" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="6"/>
+  <path d="M170 244H342" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="6"/>
+  <path d="M182 200C208 214 304 214 330 200" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="5" stroke-linecap="round"/>
+  <path d="M182 288C208 274 304 274 330 288" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="5" stroke-linecap="round"/>
+  <!-- Network Arc & Nodes -->
+  <path d="M174 282Q248 168 338 206" stroke="#10b981" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <circle cx="174" cy="282" r="12" fill="#ef4444"/>
+  <circle cx="338" cy="206" r="12" fill="#22d3ee"/>
+  <circle cx="256" cy="244" r="10" fill="#10b981"/>
+</svg>
