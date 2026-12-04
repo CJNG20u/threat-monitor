@@ -13,8 +13,8 @@ XLAB_ENROLLMENT_TOKEN='xlab_enroll_...' sudo -E ./agent/install.sh \
   --enable-caddy --enable-firewall --enable-ssh
 ```
 
-Without `--token`/`XLAB_ENROLLMENT_TOKEN`, the service is installed but not
-started. Enroll manually:
+Without `XLAB_ENROLLMENT_TOKEN`, the service is installed but not started.
+Enroll manually:
 
 ```bash
 sudo -u xlab-agent env XLAB_ENROLLMENT_TOKEN='xlab_enroll_...' \
@@ -50,7 +50,14 @@ Configure any combination of:
 The agent tails each file from its persisted inode/offset. On rotation it reads
 the new file from the beginning. A trailing partial line is buffered until the
 next write. Journald uses `--after-cursor` and persists the cursor per
-unit/format, so restarts do not replay old messages.
+unit/format; an expired cursor falls back to the bounded lookback window.
+
+Checkpoints are advanced in memory while parsing but persisted only **after**
+events are committed to the durable local queue. A crash between queue commit and
+state save causes replay, which the backend deduplicates. A crash before queue
+commit does not lose the checkpoint. On first start, `read_from_beginning: false`
+starts at the current file end; `true` imports at most `initial_lookback_bytes`
+from the end, never the entire historical file by default.
 
 ## Offline behavior
 
@@ -70,11 +77,16 @@ queued batches are sent in order. Backend deduplication makes retries safe.
 ## Reliability
 
 - Batches are configurable (`batch_size`, default 100).
-- A 413 response halves the batch limit and retries.
-- Permanent 400/422 batches are quarantined (dropped) so one malformed line
-  cannot block the queue; this increments local rejected counters.
-- 401/403 means the credential is invalid/revoked; events are retained and the
-  agent backs off.
+- The backend validates each event independently and returns per-event results.
+- Accepted, duplicate and explicitly rejected events are acknowledged; malformed
+  events go to a bounded local SQLite quarantine with a reason.
+- A 413 response halves the batch limit; at minimum batch size the offending
+  event is quarantined instead of retrying forever.
+- Temporary 400/422 responses quarantine the batch rather than silently dropping
+  telemetry. 401/403 retains the queue and backs off.
+- `Retry-After` is respected and backoff uses jitter.
+- Heartbeats report queue depth, dropped events, rejected/quarantined events,
+  delivery failures, last successful delivery and collector health.
 - Graceful SIGTERM/SIGINT saves state and closes the queue.
 
 ## Resource limits
@@ -119,6 +131,9 @@ options:
 | `batch_interval_seconds` | Delay between sender cycles |
 | `heartbeat_interval_seconds` | Heartbeat interval (≥10) |
 | `queue_max_events` / `queue_max_bytes` | Bounded offline queue |
+| `max_quarantine_events` / `max_quarantine_bytes` | Bounded permanent-rejection quarantine |
+| `max_event_bytes` | Local per-event size limit |
+| `initial_lookback_bytes` | Bounded historical import on first start |
 | `max_events_per_cycle` | Collection burst cap |
 | `read_from_beginning` | For first start only: read existing file content |
 | `tls_ca_file` | Private CA for WireGuard-internal HTTPS |
@@ -132,7 +147,7 @@ options:
 xlab-agent check-config --config /etc/xlab-agent/config.yaml
 xlab-agent run --config /etc/xlab-agent/config.yaml
 xlab-agent status --config /etc/xlab-agent/config.yaml
-xlab-agent enroll --server https://... --token ... --config ...
+XLAB_ENROLLMENT_TOKEN='xlab_enroll_...' xlab-agent enroll --server https://... --config ...
 ```
 
 `status` prints only local queue counters and whether a credential exists; it

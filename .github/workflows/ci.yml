@@ -60,26 +60,42 @@ jobs:
         working-directory: agent
 
   docker:
-    name: Docker images and Compose validation
+    name: Single-container Compose build and health
     runs-on: ubuntu-latest
+    env:
+      DASHBOARD_PROXY_SECRET: ci-only-random-secret-0123456789-abcdef
+      TRUSTED_PROXY_ADDRESSES: 127.0.0.1/32
+      AGENT_ALLOWED_ADDRESSES: 127.0.0.1/32
+      APP_PORT: '18080'
+      AGENT_PORT: '18081'
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose file
         run: docker compose config --quiet
-      - name: Build images
+      - name: Build the single application image
         run: docker compose build
-      - name: Start stack and check health
+      - name: Temporary Caddy trust-boundary regression test
+        run: XLAB_IMAGE=threat-monitor-app:latest ./tests/integration/caddy_trust_test.sh
+      - name: Start stack and check readiness
         run: |
-          APP_PORT=18080 docker compose up -d
+          docker compose up -d
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18080/health; then exit 0; fi
+            if curl -fsS http://127.0.0.1:18080/ready; then
+              docker compose ps
+              curl -fsS http://127.0.0.1:18080/ | head -c 100
+              exit 0
+            fi
             sleep 2
           done
           docker compose logs
           exit 1
+      - name: Check unauthenticated API is rejected
+        run: |
+          code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/overview)"
+          test "$code" = "401" || test "$code" = "403"
       - name: Shut down
         if: always()
-        run: APP_PORT=18080 docker compose down -v
+        run: docker compose down -v
 
   e2e:
     name: Playwright browser tests

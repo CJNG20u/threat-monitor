@@ -7,83 +7,77 @@
 <p align="center"><strong>See the traffic. Understand the threat.</strong></p>
 
 <p align="center">
-  Self-hosted, lightweight cybersecurity monitoring for Caddy reverse proxies,
-  Linux firewalls, SSH and optional Fail2Ban across multiple VPS servers.
+  Self-hosted cybersecurity telemetry for Caddy, Linux firewalls, SSH and
+  optional Fail2Ban across multiple VPS servers.
 </p>
 
 ---
 
-xLab Threat Monitor is a complete self-hosted platform: an approved React PWA
-frontend, a FastAPI + SQLite backend, and a read-only Python agent for Debian and
-Ubuntu VPS nodes. No paid APIs, cloud databases, Firebase, Supabase, Gemini,
-OpenAI or DeepSeek services are used at runtime. Geographic map rendering is
-fully local.
+xLab Threat Monitor is a single-container, self-hosted platform: FastAPI serves
+the approved React PWA, REST API, WebSocket stream and health endpoints. An
+existing external Caddy reverse proxy provides public HTTPS, mTLS, geographic
+restrictions and WireGuard reachability. There is no Nginx and no Caddy inside
+the application container.
+
+Runtime dependencies are local: SQLite, local MaxMind GeoLite2 databases and a
+read-only Python agent. No paid APIs, cloud databases or external AI services are
+required at runtime.
 
 ## Contents
 
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Architecture](#architecture)
+- [Security trust boundary](#security-trust-boundary)
 - [Requirements](#requirements)
-- [Docker installation](#docker-installation)
+- [Deployment checklist](#deployment-checklist)
+- [Docker deployment](#docker-deployment)
 - [Proxmox LXC installation](#proxmox-lxc-installation)
-- [Initial configuration and dashboard authentication](#initial-configuration-and-dashboard-authentication)
+- [Secret generation and configuration](#secret-generation-and-configuration)
+- [External Caddy integration](#external-caddy-integration)
+- [WireGuard networking and firewall rules](#wireguard-networking-and-firewall-rules)
 - [VPS agent installation](#vps-agent-installation)
-- [Server enrollment](#server-enrollment)
+- [Agent upgrades](#agent-upgrades)
 - [Caddy log configuration](#caddy-log-configuration)
 - [Firewall logging configuration](#firewall-logging-configuration)
 - [SSH monitoring](#ssh-monitoring)
-- [GeoLite2 setup](#geolite2-setup)
-- [WireGuard integration](#wireguard-integration)
-- [Caddy mTLS reverse proxy example](#caddy-mtls-reverse-proxy-example)
-- [Upgrade instructions](#upgrade-instructions)
+- [GeoLite2 setup and updates](#geolite2-setup-and-updates)
+- [Database, retention and storage](#database-retention-and-storage)
 - [Backup and restore](#backup-and-restore)
+- [Upgrades](#upgrades)
 - [Troubleshooting](#troubleshooting)
-- [Security considerations](#security-considerations)
+- [Security limitations](#security-limitations)
 - [Uninstallation](#uninstallation)
 - [Development and tests](#development-and-tests)
 
 ## Features
 
-- **Preserved approved PWA design**: sidebar navigation, dark SOC palette,
-  animated threat map, charts, event drawer, privacy mode, fullscreen map,
-  zoom controls, VPS markers, filters and installable offline app shell.
-- **Real-time world map** driven by stored events. Arcs animate from the
-  approximate GeoIP source toward the configured VPS location. Unknown
-  locations are never assigned random coordinates.
-- **Caddy JSON telemetry**: access and runtime logs, HTTP status, methods, paths,
-  latency, TLS version/cipher, explicit client-certificate evidence, rate-limit
-  responses and conservative probe classification.
-- **Firewall telemetry** for UFW, nftables, iptables and kernel/netfilter logs,
-  IPv4 and IPv6, with configurable port-scan pattern detection.
-- **SSH telemetry**: failed/successful authentication, invalid usernames,
-  connection failures and configurable brute-force thresholds. Passwords and
-  keys are never collected.
-- **Optional Fail2Ban** ban/unban history. Fail2Ban is never installed or
-  modified automatically.
-- **Local GeoIP**: MaxMind GeoLite2 Country, City and ASN databases, cached
-  lookups, private/reserved IP handling and graceful operation without
-  databases. Observed IPs are never sent to third-party services automatically.
-- **Multiple VPS servers**: independent enrollment, credential rotation and
-  revocation, heartbeat, CPU/RAM/disk/uptime and service status.
-- **Defense in depth**: hashed per-agent credentials, authenticated ingestion,
-  dashboard authentication, bounded queues, strict schemas, redaction, rate
-  limits, request size limits, WebSocket origin validation, non-root containers
-  and no published backend port.
-- **Demo mode is explicit and local**: simulated events are never sent to or
-  stored in the production database. Production outages show an error state.
+- Preserved approved dashboard design: dark SOC palette, all pages, navigation,
+  animated world map, geographic boundaries, arcs, heatmaps, charts, privacy
+  mode, responsive mobile layout and installable PWA.
+- Real events from Caddy JSON access/runtime logs, UFW/nftables/iptables/kernel
+  firewall logs, SSH auth logs and optional Fail2Ban.
+- Conservative classification: 403 is not automatically a country restriction,
+  404 is not automatically an attack, 200 is not authentication and generic TLS
+  errors are not mTLS rejections.
+- Multiple VPS servers with independent agent credentials, enrollment, rotation,
+  revocation, heartbeat resources and collector health.
+- Local GeoIP enrichment with Country, City and ASN databases, IPv4/IPv6 handling,
+  unknown-location handling and no invented coordinates.
+- SQLite WAL storage with indexed queries, batched writes, retention, bounded
+  maintenance and storage status.
+- Authenticated WebSocket streaming with origin validation, bounded queues,
+  slow-client handling, heartbeats and reconnect resync.
+- Single non-root application container serving the PWA, API, WebSocket and
+  health endpoints. The dashboard port is private by default.
+- Explicit demonstration mode; simulated data is never sent to or stored by the
+  backend.
 
-### Metric semantics
-
-HTTP requests, firewall packets, SSH authentication attempts, mTLS evidence and
-Fail2Ban actions remain semantically distinct. See
-[docs/METRICS.md](docs/METRICS.md) for exact definitions and the conservative
-classification rules.
+See [docs/METRICS.md](docs/METRICS.md) for metric definitions.
 
 ## Screenshots
 
-Screenshots use clearly labeled demonstration data and are stored under
-`docs/screenshots/`.
+Screenshots use clearly labeled demonstration data.
 
 | Overview | Live map | VPS fleet |
 | --- | --- | --- |
@@ -92,22 +86,19 @@ Screenshots use clearly labeled demonstration data and are stored under
 ## Architecture
 
 ```text
- Monitored VPS (Debian / Ubuntu)                 Central Proxmox Docker LXC
+ Monitored VPS (Debian / Ubuntu)                 Proxmox Docker LXC (single app)
  ┌───────────────────────────────┐               ┌────────────────────────────────────────┐
- │ Caddy / firewall / sshd       │               │ Caddy (existing mTLS reverse proxy)    │
- │ journald + log files          │               │        │                               │
- │        │ read-only             │  outbound     │        ▼                               │
- │ ┌──────▼────────────────────┐ │  HTTPS / WG   │ ┌────────────────────────────────────┐ │
- │ │ xlab-agent (systemd)      │─┼──────────────▶│ │ frontend Nginx (non-root)          │ │
- │ │ parse → redact → queue    │ │               │ │ /        → React PWA               │ │
- │ │ SQLite offline queue      │ │               │ │ /api/*   → backend:8000            │ │
- │ └───────────────────────────┘ │               │ │ /ws/*    → backend:8000            │ │
- └───────────────────────────────┘               │ └───────────────┬────────────────────┘ │
-                                                 │                 ▼                      │
-                                                 │ ┌────────────────────────────────────┐ │
-                                                 │ │ FastAPI backend                    │ │
-                                                 │ │ auth · validation · normalization  │ │
-                                                 │ │ GeoIP · analytics · WebSocket      │ │
+ │ Caddy / firewall / sshd       │               │ Existing external Caddy                │
+ │ journald + log files          │               │ public HTTPS + mTLS + geo policy       │
+ │        │ read-only             │  outbound     │        │ private WireGuard             │
+ │ ┌──────▼────────────────────┐ │  HTTPS / WG   │        ▼                               │
+ │ │ xlab-agent (systemd)      │─┼──────────────▶│ ┌────────────────────────────────────┐ │
+ │ │ parse → redact → queue    │ │               │ │ FastAPI + React PWA (non-root)     │ │
+ │ │ SQLite offline queue      │ │               │ │ /        React PWA/static assets   │ │
+ │ └───────────────────────────┘ │               │ │ /api/*   REST API                  │ │
+ └───────────────────────────────┘               │ │ /ws/*    WebSocket                 │ │
+                                                 │ │ /health  liveness                  │ │
+                                                 │ │ /ready   readiness                 │ │
                                                  │ └───────────────┬────────────────────┘ │
                                                  │                 ▼                      │
                                                  │        SQLite WAL volume                │
@@ -115,345 +106,171 @@ Screenshots use clearly labeled demonstration data and are stored under
                                                  └────────────────────────────────────────┘
 ```
 
-The VPS agent only makes outbound connections. No inbound port is required on
-monitored servers. It never executes remote commands, modifies firewall rules,
-reads arbitrary files or changes Caddy/SSH configuration.
+Agents only make outbound connections. They never execute remote commands,
+modify firewall rules, read arbitrary files, change Caddy/SSH configuration or
+listen on a port. See [docs/AGENT.md](docs/AGENT.md) and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
-[docs/SECURITY.md](docs/SECURITY.md).
+## Security trust boundary
+
+The application never converts an identity header into authentication unless all
+of these are true:
+
+1. The actual TCP peer is one of the exact addresses in
+   `TRUSTED_PROXY_ADDRESSES` (`/32` or `/128`, never broad Docker/WireGuard
+   subnets).
+2. `X-Xlab-Proxy-Secret` exactly matches the configured
+   `DASHBOARD_PROXY_SECRET` using constant-time comparison.
+3. Caddy has supplied a non-empty `X-Xlab-User` identity derived from the
+   verified client certificate.
+4. The request reaches the app through the private dashboard listener.
+
+`X-Forwarded-For` and other client-supplied forwarding headers are never used to
+decide trust. Caddy must overwrite or remove client-supplied `X-Xlab-User` and
+`X-Xlab-Proxy-Secret` headers.
+
+Agent ingestion is a separate boundary:
+
+- Agent endpoints require a per-server bearer credential.
+- Agent credentials cannot call dashboard, analytics, settings, server-management
+  or WebSocket endpoints.
+- Agent requests are restricted to `AGENT_ALLOWED_ADDRESSES`.
+- Caddy must not proxy `/api/agent/*` publicly.
+- The recommended layout uses a dedicated WireGuard ingestion listener
+  (`AGENT_BIND_ADDRESS:AGENT_PORT`) separate from the dashboard listener.
 
 ## Requirements
 
 Central host:
 
-- Debian/Ubuntu LXC or VM with Docker Engine 24+ and Docker Compose v2.
-- 2 CPU cores, 2 GB RAM and 16 GB storage minimum for the target deployment.
-- An existing Caddy reverse proxy with mTLS for the production dashboard.
-- Optional local MaxMind GeoLite2 databases.
+- Debian/Ubuntu LXC/VM with Docker Engine and Docker Compose v2.
+- 2 CPU cores, 2 GB RAM, 16 GB storage recommended.
+- Existing external Caddy with public HTTPS/mTLS and private WireGuard
+  connectivity.
+- Optional local MaxMind GeoLite2 Country, City and ASN databases.
 
 Monitored VPS:
 
 - Debian 11/12/13 or Ubuntu 22.04/24.04.
-- Python 3.9+ (installer installs `python3`, `python3-venv`, `python3-yaml`).
-- systemd and journald.
-- Read access to the configured log files/groups.
-- Outbound HTTPS access to the dashboard (or WireGuard connectivity).
+- Python 3.9+, systemd, journald.
+- Read access to configured logs and outbound access to the private ingestion
+  listener (WireGuard recommended).
+- No inbound port, Docker or unrestricted sudo required.
 
-## Docker installation
+## Deployment checklist
+
+- [ ] Create a dedicated Proxmox LXC/VM and enable Docker.
+- [ ] Clone the repository.
+- [ ] Copy `.env.example` to `.env`.
+- [ ] Generate a strong `DASHBOARD_PROXY_SECRET` with `openssl rand -hex 32`.
+- [ ] Set `BIND_ADDRESS` to the WireGuard/LAN address used by Caddy (or loopback).
+- [ ] Set `TRUSTED_PROXY_ADDRESSES` to Caddy's exact source address.
+- [ ] Set `AGENT_BIND_ADDRESS`/`AGENT_PORT` and `AGENT_ALLOWED_ADDRESSES` for the
+      private agent listener.
+- [ ] Restrict the dashboard and agent ports with the host/WireGuard firewall.
+- [ ] Configure Caddy mTLS, identity injection, proxy secret and `/api/agent/*`
+      blocking.
+- [ ] Optionally install GeoLite2 databases in `./geoip`.
+- [ ] Run `docker compose up -d --build` and verify `/ready`.
+- [ ] Create each VPS server entry and install the agent.
+- [ ] Configure Caddy/firewall/SSH log sources on each VPS.
+- [ ] Verify events, analytics, WebSockets and privacy mode.
+
+## Docker deployment
 
 ```bash
 git clone https://github.com/CJNG20u/threat-monitor.git
 cd threat-monitor
-
 cp .env.example .env
-# Edit .env: set PUBLIC_URL, DASHBOARD_PROXY_SECRET, BIND_ADDRESS.
-openssl rand -hex 32   # use the output as DASHBOARD_PROXY_SECRET
 
-mkdir -p geoip
-# Optional: place GeoLite2-Country.mmdb, GeoLite2-City.mmdb and GeoLite2-ASN.mmdb in ./geoip
-# See "GeoLite2 setup" below.
+# Generate once; never commit the result.
+openssl rand -hex 32
 
+# Edit .env with your public URL, binding addresses and secrets.
+mkdir -p geoip   # optional GeoLite2 mount
 docker compose up -d --build
 docker compose ps
-curl -fsS http://127.0.0.1:8080/health
+curl -fsS http://127.0.0.1:8000/ready
 ```
 
-The stack creates:
+The application image is a multi-stage build: Node builds the committed React
+PWA, then the compiled assets are copied into the Python runtime image. FastAPI
+serves the PWA shell, hashed assets, PWA manifest/service worker/icons, REST API,
+WebSocket endpoint, `/health` and `/ready`.
 
-- `frontend`: unprivileged Nginx serving the PWA and proxying same-origin
-  `/api/*` and `/ws/*` to the private backend.
-- `backend`: FastAPI/Uvicorn, reachable only on the internal Docker network.
-- `xlab-db`: persistent SQLite volume.
-- `./geoip`: read-only GeoIP database mount.
-
-The backend port is **never published**. The frontend binds to `127.0.0.1` by
-default. Use the existing Caddy server on the same host to terminate mTLS and
-proxy to it.
+One persistent volume `xlab-db` stores SQLite. `./geoip` is mounted read-only.
 
 ## Proxmox LXC installation
 
-1. Create an **unprivileged** Debian 12/13 LXC with 2 CPU cores, 2 GB RAM and
-   16 GB disk.
-2. In Proxmox: `Options → Features`, enable `nesting=1` and `keyctl=1`.
-3. Install Docker Engine and the Compose plugin inside the container.
-4. Clone the repository and follow [Docker installation](#docker-installation).
-5. Keep the frontend bound to loopback when Caddy runs in the same LXC. If Caddy
-   runs on the Proxmox host, bind to the LXC's WireGuard address, not `0.0.0.0`,
-   and restrict the port with the host firewall.
-
-No privileged containers, Docker socket mounts or host filesystem mounts are
-used.
-
-## Initial configuration and dashboard authentication
-
-The dashboard is designed to sit behind the existing Caddy mTLS proxy. The
-backend does **not** assume that merely being behind a proxy authenticates a
-request.
-
-Required flow:
-
-1. Caddy verifies the client certificate (`require_and_verify`).
-2. Caddy injects an authenticated identity header (default `X-Xlab-User`).
-3. Caddy forwards to the frontend Nginx on loopback/WireGuard.
-4. Nginx forwards the identity and adds the shared `DASHBOARD_PROXY_SECRET`.
-5. The backend accepts identity only from `TRUSTED_PROXY_CIDRS` and only when
-   the shared proxy secret matches. Otherwise it fails closed with 401/403.
-
-Set a long random `DASHBOARD_PROXY_SECRET` in `.env`. Never expose the backend
-directly to the internet.
-
-Alternative API-token mode exists for automation (`DASHBOARD_AUTH_MODE=token`,
-`DASHBOARD_API_TOKEN=...`), but browser sessions should normally use
-`trusted_proxy`. Agent credentials are a separate permission class and cannot
-read dashboard analytics or administrative endpoints.
-
-## VPS agent installation
-
-1. In the dashboard open **VPS Servers → Add VPS Server**.
-2. Enter name, hostname, public IP, location and collectors.
-3. Copy the one-time enrollment token and installation command shown in step 3.
-4. On the VPS, copy the repository `agent/` directory or clone the repository.
+Create an unprivileged Debian 12/13 LXC with 2 cores, 2 GB RAM and 16 GB disk.
+On the Proxmox host:
 
 ```bash
-sudo ./agent/install.sh \
-  --server https://monitor.example.com \
-  --enable-caddy --enable-firewall --enable-ssh
+pct set <CTID> --features nesting=1,keyctl=1
 ```
 
-Supply the token through the environment to avoid shell history:
+Inside the LXC:
 
 ```bash
-XLAB_ENROLLMENT_TOKEN='xlab_enroll_...' sudo -E ./agent/install.sh \
-  --server https://monitor.example.com --enable-caddy --enable-firewall --enable-ssh
+apt update
+apt install -y ca-certificates curl gnupg git
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+  > /etc/apt/sources.list.d/docker.list
+apt update
+apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+git clone https://github.com/CJNG20u/threat-monitor.git
+cd threat-monitor
+cp .env.example .env
+mkdir -p geoip
 ```
 
-The installer creates:
+Then configure and start as described below.
 
-- system account `xlab-agent` (no shell)
-- `/opt/xlab-agent` application and virtual environment
-- `/etc/xlab-agent/config.yaml`
-- `/etc/xlab-agent/agent.token` (mode 0600)
-- `/var/lib/xlab-agent` persistent offsets, journald cursor, bounded queue
-- hardened `xlab-agent.service`
+## Secret generation and configuration
 
-Check status:
+Generate secrets without printing them into application logs:
 
 ```bash
-systemctl status xlab-agent
-sudo -u xlab-agent /opt/xlab-agent/venv/bin/python -m xlab_agent status \
-  --config /etc/xlab-agent/config.yaml
+openssl rand -hex 32
+# or
+python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
-Read access must be granted to the log sources you enable. The installer adds
-`systemd-journal` and `adm` memberships where available. For a Caddy log file
-owned by a non-readable group, grant a narrow ACL or add the agent to the Caddy
-group:
+Set `DASHBOARD_PROXY_SECRET` to that value in `.env`. Startup fails if the
+secret is missing, a documented placeholder, too short, or too low-diversity.
+`DASHBOARD_AUTH_MODE=disabled` is refused outside tests.
 
-```bash
-sudo usermod -aG caddy xlab-agent
-# or:
-sudo setfacl -m u:xlab-agent:r /var/log/caddy/access.json
-sudo systemctl restart xlab-agent
-```
+Important settings:
 
-See [docs/AGENT.md](docs/AGENT.md) for every collector, queue limit, retry
-behavior and configuration option.
+| Variable | Purpose |
+| --- | --- |
+| `BIND_ADDRESS` / `APP_PORT` | Dashboard listener. Loopback by default. |
+| `AGENT_BIND_ADDRESS` / `AGENT_PORT` | Separate private agent ingestion listener. |
+| `PUBLIC_URL` | Public dashboard origin. |
+| `AGENT_PUBLIC_URL` | Private agent ingestion origin used in install commands. |
+| `DASHBOARD_AUTH_MODE` | `trusted_proxy` (recommended) or `token` for automation. |
+| `DASHBOARD_PROXY_SECRET` | Caddy-injected shared secret; ≥32 characters. |
+| `TRUSTED_PROXY_ADDRESSES` | Exact Caddy source IPs, `/32` or `/128` only. |
+| `AGENT_API_ENABLED` | Enables the private agent API. |
+| `AGENT_ALLOWED_ADDRESSES` | Explicit private agent source addresses/networks. |
+| `RETENTION_DAYS` | Event retention, default 30. |
+| `DATABASE_MAX_MB` | SQLite storage bound; WAL is included. |
+| `MAX_EVENT_BYTES` | Per-event ingestion limit. |
+| `VACUUM_ENABLED` | Rare low-ingestion space reclamation. |
 
-## Server enrollment
+`.env` is ignored by Git. Docker secrets/protected environment files can be used
+instead of a plain `.env`; mount the secret into the container through your
+chosen secret mechanism and set the environment variable.
 
-- Every server receives a unique ID and a one-time enrollment token (24 h
-  default, single use, stored only as a SHA-256 digest).
-- Enrollment creates a unique agent bearer credential. The credential is tied
-  to the server identity; an agent cannot submit telemetry for another server.
-- Use the key icon on a server card to **rotate** a credential. The old agent
-  credential is revoked immediately and a new one-time enrollment token is
-  shown.
-- Use the shield-off icon to **revoke** the credential without deleting history.
-- The dashboard never executes installation commands remotely.
+## External Caddy integration
 
-## Caddy log configuration
-
-The primary requirement is Caddy JSON telemetry. A recommended file-based
-access log:
-
-```caddyfile
-{
-    servers {
-        trusted_proxies static private_ranges
-    }
-}
-
-monitor.example.com {
-    log {
-        output file /var/log/caddy/access.json {
-            roll_size 50MiB
-            roll_keep 10
-        }
-        format json
-    }
-
-    # ... existing site configuration stays unchanged ...
-}
-```
-
-Caddy runtime logs normally go to journald as JSON when run as `caddy.service`.
-The agent reads `caddy.service` by default. You can also write runtime logs to a
-file and add it to `collectors.caddy_runtime_files`.
-
-Do not blindly copy this into production: keep your existing Caddyfile and only
-add the `log` block. The application never edits your Caddyfile.
-
-The agent extracts: timestamp, remote IP, destination hostname, method, path,
-status, response size, duration, protocol, TLS version/cipher and observable
-client-certificate information. Query secrets, authorization headers, cookies,
-tokens and API keys are redacted before storage.
-
-Classification is conservative:
-
-- 403 is **not** automatically a country restriction.
-- 404 is **not** automatically an attack.
-- 200 is **not** automatically successful authentication.
-- Generic TLS handshake errors are **not** classified as mTLS rejections.
-- mTLS rejection is only assigned when runtime/access evidence indicates a
-  client-certificate failure.
-- Ambiguous records are stored as informational/unknown.
-
-For forwarded-IP handling, the agent trusts `X-Forwarded-For` only when the
-direct peer is in the explicitly configured `trusted_proxies` networks. Test
-this before enabling it.
-
-See [docs/LOG_COLLECTION.md](docs/LOG_COLLECTION.md).
-
-## Firewall logging configuration
-
-UFW:
-
-```bash
-sudo ufw logging low
-# Optional: rate-limit repeated connection attempts on a service
-sudo ufw limit ssh/tcp
-```
-
-UFW writes to `/var/log/ufw.log` through rsyslog, or kernel/journald depending on
-distribution. Configure one source:
-
-```yaml
-collectors:
-  firewall_files: ["/var/log/ufw.log"]
-  firewall_engine: "ufw"
-  journald:
-    firewall_units: []
-```
-
-nftables (documented example — review and apply manually, never automated by
-this project):
-
-```bash
-sudo nft add rule inet filter input \
-  limit rate 10/minute burst 20 packets \
-  log prefix "xlab-drop " flags all \
-  counter drop
-```
-
-The kernel log is read from journald:
-
-```yaml
-collectors:
-  firewall_engine: "nftables"
-  journald:
-    firewall_units: ["kernel"]
-```
-
-iptables example (apply manually with rate limiting):
-
-```bash
-sudo iptables -I INPUT -m limit --limit 10/min -j LOG \
-  --log-prefix "xlab-drop " --log-level 4
-```
-
-The agent extracts source/destination IP, source/destination port, protocol,
-interface, action, timestamp and prefix, for IPv4 and IPv6. UFW BLOCK/DROP/
-REJECT are blocked; ACCEPT/ALLOW are allowed; ambiguous lines are informational.
-Unlogged traffic cannot be counted, and rate-limited logging underrepresents
-actual traffic. This is documented in the UI and in docs.
-
-**The agent never flushes, replaces, disables or modifies firewall rules.**
-
-## SSH monitoring
-
-Sources: `/var/log/auth.log`, journald units `ssh.service`/`sshd.service`.
-Detected events include failed password, failed publickey, invalid usernames,
-successful authentication, maximum-attempt failures and connection failures.
-Passwords and private keys are never read or transmitted.
-
-Brute-force thresholds are configurable on the backend:
-
-```env
-SSH_BRUTEFORCE_THRESHOLD=8
-SSH_BRUTEFORCE_WINDOW_MINUTES=15
-```
-
-No IP is ever banned automatically. Optional Fail2Ban ban history is read-only.
-
-## GeoLite2 setup
-
-1. Create a free MaxMind account and generate a license key.
-2. Download GeoLite2 Country, City and ASN databases on the central host.
-
-```bash
-export MAXMIND_LICENSE_KEY='...'
-./scripts/update-geoip.sh ./geoip
-docker compose restart backend
-```
-
-Expected files:
-
-```text
-geoip/GeoLite2-Country.mmdb
-geoip/GeoLite2-City.mmdb
-geoip/GeoLite2-ASN.mmdb
-```
-
-The license key stays in the host environment and is never sent to the frontend
-or agent. If databases are missing, ingestion continues and the UI reports that
-geolocation is unavailable. Private, loopback, reserved and unknown addresses
-receive `XX`/no coordinates and are excluded from map arcs. No coordinates are
-invented.
-
-IP reputation is disabled by default (`IP_REPUTATION_ENABLED=false`). The
-dashboard contains optional manual links to external IP lookup sites; nothing is
-sent unless the operator clicks them.
-
-## WireGuard integration
-
-For a remote Caddy instance:
-
-1. Join the Docker LXC and the Caddy host to the same WireGuard network.
-2. Bind the frontend only to the WireGuard address:
-
-   ```env
-   BIND_ADDRESS=10.88.0.10   # example WireGuard address
-   APP_PORT=8080
-   ```
-
-3. Add the WireGuard CIDR to `TRUSTED_PROXY_CIDRS` in `.env` if Caddy connects
-   directly to the frontend container network (normally the Docker bridge is
-   sufficient).
-4. Firewall the port so only the WireGuard peer can reach it.
-5. Point Caddy at `http://10.88.0.10:8080` (TLS terminates at Caddy) or use an
-   internal HTTPS listener with a private CA.
-
-Agents can use HTTPS with a private CA by setting `tls_ca_file` in their config.
-If the Caddy site requires mTLS on `/api/agent/*`, provision a per-agent client
-certificate and set `tls_client_cert_file` and `tls_client_key_file`. TLS
-certificate and hostname verification are always enabled; there is no option to
-disable verification. Alternatively, keep agents on the WireGuard-only internal
-endpoint.
-
-## Caddy mTLS reverse proxy example
-
-This preserves an existing mTLS policy while injecting a verified identity and
-stripping spoofed client headers:
+Caddy remains outside this Compose stack. It terminates public TLS, requires
+client certificates, applies geographic policy and forwards only the dashboard
+to the app. It must not proxy `/api/agent/*`.
 
 ```caddyfile
 monitor.example.com {
@@ -464,109 +281,342 @@ monitor.example.com {
         }
     }
 
-    @api path /api/* /ws/*
-    handle @api {
-        # Overwrite any client-supplied identity header.
-        header_up X-Xlab-User {http.request.tls.client.subject}
-        reverse_proxy 127.0.0.1:8080
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+
+    # Agent ingestion is private-only; never proxy it through the public site.
+    @agent path /api/agent/*
+    handle @agent {
+        respond 404
     }
 
     handle {
-        header_up X-Xlab-User {http.request.tls.client.subject}
-        reverse_proxy 127.0.0.1:8080
+        reverse_proxy <APP_WIREGUARD_IP>:8000 {
+            # Overwrite any client-supplied identity/secret values.
+            header_up X-Xlab-User {http.request.tls.client.subject}
+            header_up X-Xlab-Proxy-Secret {$XLAB_PROXY_SECRET}
+            header_up X-Forwarded-Proto {scheme}
+        }
     }
 }
 ```
 
 Notes:
 
-- The frontend Nginx adds `DASHBOARD_PROXY_SECRET` itself. Caddy does not need
-  to know that secret when both are on the same host.
-- If mTLS is not presented, `{http.request.tls.client.subject}` is empty and the
-  backend rejects the request. There is no fallback to anonymous access.
-- Caddy overwrites `X-Xlab-User`, preventing a client from choosing its own
-  identity.
-- The backend also validates the peer CIDR and shared secret, so direct access
-  to the backend from another container or the host without the secret fails.
+- `XLAB_PROXY_SECRET` is a Caddy environment variable containing the same value
+  as `DASHBOARD_PROXY_SECRET`. Do not put the literal secret in the Caddyfile.
+- Caddy overwrites both headers, so a client cannot choose its identity.
+- If `{http.request.tls.client.subject}` is empty, the backend rejects the
+  request. There is no anonymous fallback.
+- WebSocket upgrades work through `reverse_proxy` with no extra directive.
+- Set `TRUSTED_PROXY_ADDRESSES` to the exact source IP Caddy uses. If Caddy is
+  remote over WireGuard, that is Caddy's WireGuard address. If Caddy connects to
+  a Docker-published loopback port on the same host, find the bridge gateway
+  source in `docker compose logs app` and list that exact `/32`.
+- Bind the dashboard to the WireGuard address or loopback, never `0.0.0.0`.
+- HSTS belongs at Caddy; the app does not set it for HTTP listeners.
 
-## Upgrade instructions
+See [docs/CADDY.md](docs/CADDY.md) for the trust boundary, peer discovery and
+firewall restrictions. A test-only Caddy fixture is available at
+`tests/integration/caddy_trust_test.sh`; it is not part of production.
+
+## WireGuard networking and firewall rules
+
+Recommended layout:
+
+- Caddy reaches the app's dashboard listener over WireGuard.
+- Agents reach only the separate agent listener over WireGuard.
+- Public internet reaches only Caddy's HTTPS port.
+- No database, backend, or agent port is exposed publicly.
+
+Example nftables policy (review and apply manually; this project never modifies
+your firewall):
+
+```bash
+# Dashboard listener: only the Caddy WireGuard address
+nft add rule inet filter input ip saddr <CADDY_WIREGUARD_IP> tcp dport 8000 accept
+nft add rule inet filter input tcp dport 8000 drop
+
+# Agent listener: only the monitoring WireGuard subnet
+nft add rule inet filter input ip saddr <MONITORING_WG_CIDR> tcp dport 8001 accept
+nft add rule inet filter input tcp dport 8001 drop
+```
+
+Replace the example addresses with your actual private addresses. Do not expose
+`AGENT_PORT` through Caddy or the public firewall.
+
+## VPS agent installation
+
+1. Open **VPS Servers → Add VPS Server**.
+2. Enter the server details and collectors.
+3. Copy the one-time enrollment token and installation command.
+4. On the VPS:
+
+```bash
+git clone https://github.com/CJNG20u/threat-monitor.git
+cd threat-monitor
+
+XLAB_ENROLLMENT_TOKEN='xlab_enroll_...' sudo -E ./agent/install.sh \
+  --server https://<private-agent-endpoint> \
+  --enable-caddy --enable-firewall --enable-ssh
+```
+
+Use the private agent ingestion endpoint, not the public dashboard Caddy site:
+the dashboard Caddy must return 404 for `/api/agent/*`. If that private listener
+is plain HTTP over WireGuard, pass `--allow-insecure-http` (explicit opt-in) or
+configure a private-CA HTTPS endpoint. TLS verification cannot be disabled.
+
+The installer creates a no-shell `xlab-agent` account, `/opt/xlab-agent`,
+`/etc/xlab-agent/config.yaml` (0640), `/etc/xlab-agent/agent.token` (0600),
+`/var/lib/xlab-agent`, and a hardened systemd unit. It is idempotent and
+preserves configuration, credentials, offsets and queued events.
+
+Check:
+
+```bash
+systemctl status xlab-agent
+sudo -u xlab-agent /opt/xlab-agent/venv/bin/python -m xlab_agent status \
+  --config /etc/xlab-agent/config.yaml
+```
+
+Read permissions:
+
+```bash
+sudo usermod -aG caddy xlab-agent
+sudo usermod -aG adm xlab-agent
+sudo usermod -aG systemd-journal xlab-agent
+sudo setfacl -m u:xlab-agent:r /var/log/caddy/access.json
+```
+
+The agent never changes Caddy, SSH or firewall configuration.
+
+## Agent upgrades
+
+Upgrade from a pinned repository revision or verified package, then re-run:
+
+```bash
+git fetch --tags
+git checkout <pinned-release-tag>
+sudo ./agent/install.sh --server https://monitor.example.com \
+  --enable-caddy --enable-firewall --enable-ssh
+sudo systemctl restart xlab-agent
+```
+
+Do not pipe mutable remote scripts into root shells. Review the installer first.
+Configuration, credentials, offsets and the local queue are preserved.
+
+## Caddy log configuration
+
+Add only a log block to the existing site; do not replace your Caddyfile:
+
+```caddyfile
+monitor.example.com {
+    log {
+        output file /var/log/caddy/access.json {
+            roll_size 50MiB
+            roll_keep 10
+        }
+        format json
+    }
+}
+```
+
+Runtime JSON logs normally go to journald under `caddy.service`. The agent reads
+that unit by default. Do not enable debug/verbose logging unless needed; access
+logs already contain metadata, but not request bodies.
+
+The parser extracts method/path/status/size/duration/protocol/TLS information,
+client-certificate evidence, 429 rate limiting, 401 authentication failures,
+502/503/504 reverse-proxy failures and conservative suspicious path patterns. It
+only reports a country restriction when Caddy runtime evidence explicitly says a
+geographic policy denied the request. See [docs/LOG_COLLECTION.md](docs/LOG_COLLECTION.md).
+
+## Firewall logging configuration
+
+UFW:
+
+```bash
+sudo ufw logging low
+```
+
+nftables, rate-limited example (apply manually after review):
+
+```bash
+sudo nft add rule inet filter input \
+  limit rate 10/minute burst 20 packets \
+  log prefix "xlab-drop " flags all \
+  counter drop
+```
+
+Agent:
+
+```yaml
+collectors:
+  firewall_engine: "nftables"
+  journald:
+    firewall_units: ["kernel"]
+```
+
+UFW file source:
+
+```yaml
+collectors:
+  firewall_files: ["/var/log/ufw.log"]
+  firewall_engine: "ufw"
+```
+
+iptables example:
+
+```bash
+sudo iptables -I INPUT -m limit --limit 10/min -j LOG \
+  --log-prefix "xlab-drop " --log-level 4
+```
+
+Firewall statistics represent observed logged traffic, not necessarily all
+network traffic. Rate-limited logging underrepresents actual traffic. The agent
+never installs, flushes, replaces or disables firewall rules.
+
+## SSH monitoring
+
+Sources: `/var/log/auth.log` and journald `ssh.service`/`sshd.service`. Detected:
+failed password/publickey/keyboard-interactive authentication, invalid users,
+successful authentication, maximum attempts and connection failures. Passwords
+and private keys are never collected. No automatic banning is performed.
+
+Thresholds:
+
+```env
+SSH_BRUTEFORCE_THRESHOLD=8
+SSH_BRUTEFORCE_WINDOW_MINUTES=15
+```
+
+Fail2Ban is optional and read-only: install/configure it separately, then point
+the agent at `/var/log/fail2ban.log` or `fail2ban.service`.
+
+## GeoLite2 setup and updates
+
+```bash
+export MAXMIND_LICENSE_KEY='...'
+./scripts/update-geoip.sh ./geoip
+```
+
+The script validates archives, atomically replaces databases and writes
+`geoip/.last-update`. The app reloads changed files automatically (default every
+300 seconds) without a restart. `/health` and `/ready` expose GeoIP
+availability/age; `/api/system/status` exposes the same. Missing databases are
+degraded functionality, not an ingestion blocker.
+
+Credentials stay on the central host. No observed IP is sent to MaxMind or any
+other external service. Unknown/private/reserved IPs remain `XX` with no
+coordinates and are excluded from map arcs.
+
+Optional daily schedule:
+
+```cron
+15 3 * * * cd /opt/threat-monitor && MAXMIND_LICENSE_KEY="$(cat /etc/xlab/maxmind.key)" ./scripts/update-geoip.sh ./geoip >>/var/log/xlab-geoip.log 2>&1
+```
+
+Protect `/etc/xlab/maxmind.key` with mode 0600 and do not put it in Git.
+
+## Database, retention and storage
+
+SQLite uses WAL mode on the `xlab-db` volume. Retention defaults to 30 days.
+Cleanup runs hourly in batches only after the ingestion writer is quiet. Deleting
+rows does not immediately shrink the database file; WAL checkpoints and a rare,
+low-ingestion `VACUUM` are used for space reclamation. `VACUUM_ENABLED=false`
+disables that optional maintenance.
+
+`GET /api/system/status` (dashboard-authenticated) reports database size, event
+count, oldest/latest event, retention, available storage, last cleanup and
+warnings. Storage limits include SQLite/WAL/SHM via the reported size.
+
+## Backup and restore
+
+Backups use SQLite's online backup API, validate integrity, and apply retention:
+
+```bash
+BACKUP_RETENTION_DAYS=30 ./scripts/backup.sh
+```
+
+Restore validates the backup before stopping the app and keeps a pre-restore copy:
+
+```bash
+./scripts/restore.sh backups/threat-monitor-YYYYMMDDTHHMMSSZ.db
+```
+
+Back up these separately:
+
+- `.env` (contains secrets; store encrypted).
+- `./geoip` (or re-download via the update script).
+- Your external Caddyfile/certificates/trust pool.
+
+The database contains hashed agent credentials, not plaintext tokens. Treat
+backups as sensitive security telemetry and encrypt them.
+
+## Upgrades
 
 ```bash
 git pull --ff-only
 docker compose build
 docker compose up -d
 docker compose ps
-curl -fsS http://127.0.0.1:${APP_PORT:-8080}/health
+curl -fsS http://127.0.0.1:8000/ready
 ```
 
-SQLite migrations run automatically at backend startup. The named database
-volume persists across upgrades. Agent upgrades: re-run `agent/install.sh` with
-the same arguments; configuration and queued telemetry are preserved.
-
-## Backup and restore
-
-Create a consistent online backup:
-
-```bash
-./scripts/backup.sh
-```
-
-Restore:
-
-```bash
-./scripts/restore.sh backups/threat-monitor-YYYYMMDDTHHMMSSZ.db
-```
-
-Backups contain security telemetry and should be encrypted at rest. See
-[docs/OPERATIONS.md](docs/OPERATIONS.md).
+Migrations run automatically; the `xlab-db` volume persists. Take a validated
+backup before major upgrades. Agent upgrades are described above.
 
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
-| `FastAPI Backend Unreachable` | `docker compose ps`, `docker compose logs backend`, backend health. Production never falls back to demo data. |
-| `/api/overview` returns 401/403 | Caddy must inject `X-Xlab-User`; verify `DASHBOARD_PROXY_SECRET`, `TRUSTED_PROXY_CIDRS` and that the backend port is not directly exposed. |
-| WebSocket disconnects | Caddy/Nginx must forward `Upgrade`/`Connection`; the Origin host must match the public Host. |
-| Agent cannot enroll | Token is single-use and expires; create a new enrollment from the server card. Verify HTTPS certificate and `server_url`. |
-| No Caddy events | Check the `log` block, file permissions/ACLs, `caddy.service` journald unit, and agent config paths. |
-| No firewall events | Check UFW logging, nftables/iptables log rules, journald `kernel` unit and rate limits. Unlogged traffic cannot be counted. |
-| GeoIP unknown | Place `.mmdb` files in `./geoip`, restart backend, check `curl .../health` for `geoip.available`. |
-| Offline queue grows | Central server unreachable; inspect agent logs and connectivity. Queue is bounded and oldest events are dropped when limits are reached. |
+| `DASHBOARD_PROXY_SECRET must be set` | `.env`/secret manager has a strong secret; Compose interpolation is intentional. |
+| Dashboard returns 403 | `TRUSTED_PROXY_ADDRESSES` must equal Caddy's actual peer address; Caddy must inject the proxy secret. |
+| Dashboard returns 401 | Caddy mTLS produced no client subject/identity header. |
+| WebSocket rejected | Origin Host must match Caddy public Host; Caddy must inject identity/secret. |
+| Agent 403 | Agent source is not in `AGENT_ALLOWED_ADDRESSES`; do not proxy agents through Caddy. |
+| Agent 401 | Enrollment token expired/used or agent credential revoked. |
+| No Caddy telemetry | Check Caddy log block, file ACL/group, `caddy.service`, agent collector warnings. |
+| No firewall telemetry | Check UFW logging or nftables/iptables rate-limited log rule and journald `kernel`. |
+| GeoIP unavailable | Put `.mmdb` files in `./geoip`; check `/ready` and `/api/system/status`. |
+| Queue grows | Central server unreachable; inspect agent status and WireGuard/TLS connectivity. |
+| PWA stale | Service worker no longer serves hashed assets with incompatible HTML; hard refresh/clear site data after upgrade. |
 
 More: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
-## Security considerations
+## Security limitations
 
-- Dashboard access is only as strong as the Caddy mTLS policy in front of it.
-  The application cannot compensate for an open proxy.
-- Privacy mode masks sensitive text in the visible UI and exports, but it is a
-  screenshot-protection feature, **not** an authorization boundary.
-- API responses and security logs are never cached by the PWA service worker.
-- The backend runs non-root, with a read-only root filesystem, no capabilities,
-  no Docker socket and no host filesystem mount.
-- Agent credentials are scoped to ingestion/heartbeat. Dashboard and admin APIs
-  require a separate authentication class.
-- Raw logs are redacted; authorization headers, cookies, passwords, session
-  tokens, API keys and sensitive query parameters are not stored.
-- IP reputation is disabled. GeoIP databases are local. No analytics trackers.
-- Containers publish only the frontend port on loopback by default.
+- Dashboard security depends on the external Caddy mTLS and network restrictions.
+  The app does not compensate for an open Caddy route.
+- If the dashboard port is reachable directly by an attacker who also knows the
+  proxy secret and identity header, the surrounding network policy has failed.
+  Keep the port private and firewall it to Caddy only.
+- Privacy mode is a screenshot-protection feature, not an authorization boundary.
+- Firewall logs are incomplete when rate-limited; unlogged traffic cannot be
+  counted.
+- GeoIP is approximate and database-dependent.
+- No automatic IP banning or active response is performed.
+- The platform is a single-node SQLite design, not a distributed cluster.
 
-See [docs/SECURITY.md](docs/SECURITY.md).
+See [docs/SECURITY.md](docs/SECURITY.md) and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Uninstallation
 
 ```bash
 # VPS
-sudo ./agent/uninstall.sh          # preserves config and queue
-sudo ./agent/uninstall.sh --purge  # removes config, queue and service account
+sudo ./agent/uninstall.sh          # preserve config/queue
+sudo ./agent/uninstall.sh --purge  # remove config/queue/service account
 
 # Central host
 docker compose down
-docker volume rm threat-monitor_xlab-db   # permanently removes telemetry
+docker volume rm threat-monitor_xlab-db
 rm -rf geoip/*.mmdb
 ```
 
-Uninstalling never changes Caddy, firewall or SSH configuration.
+Uninstallation never changes Caddy, firewall or SSH configuration.
 
 ## Development and tests
 
@@ -576,7 +626,7 @@ npm ci
 npm run lint
 npm test
 npm run build
-npx playwright test        # requires Playwright browsers
+npx playwright test
 
 # Backend
 python3 -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
@@ -585,10 +635,14 @@ python3 -m pip install -r backend/requirements.txt -r backend/requirements-dev.t
 # Agent
 python3 -m pip install -r agent/requirements-dev.txt
 (cd agent && python -m pytest)
+
+# Caddy trust-boundary regression (temporary test container only)
+DASHBOARD_PROXY_SECRET=... docker compose build
+XLAB_IMAGE=threat-monitor-app:latest ./tests/integration/caddy_trust_test.sh
 ```
 
-The Playwright suite can be run without host browser dependencies using the
-official Playwright image:
+The Playwright browser suite can run in the official Playwright image when host
+browser libraries are unavailable:
 
 ```bash
 docker run --rm --network host -v "$PWD":/work -w /work \
@@ -596,18 +650,5 @@ docker run --rm --network host -v "$PWD":/work -w /work \
   mcr.microsoft.com/playwright:v1.65.2-noble npx playwright test
 ```
 
-Tests use clearly labeled synthetic fixtures only. The production database is
-never seeded with demonstration events.
-
-## Limitations
-
-- TLS failures and country-policy denials are only visible when Caddy emits
-  explicit evidence. The agent does not guess.
-- Firewall logging is inherently lossy when rate-limited; unlogged traffic is not
-  counted.
-- GeoIP locations are approximate and require local MaxMind databases.
-- Fail2Ban support is optional and read-only.
-- The central deployment is a single-node SQLite design optimized for a small
-  Proxmox LXC; it is not a distributed cluster.
-- Agent tests cover Debian/Ubuntu log formats; other distributions may need
-  parser fixtures.
+Tests use labeled synthetic fixtures only. Production never seeds the database
+with demonstration events.

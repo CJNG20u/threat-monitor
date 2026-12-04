@@ -34,6 +34,7 @@ export type EventClassification =
   | 'TLS handshake failure'
   | 'HTTP authentication failure'
   | 'HTTP request denied'
+  | 'Reverse proxy failure'
   | 'Unknown activity';
 
 export type EventAction = 'blocked' | 'suspicious' | 'allowed' | 'info';
@@ -63,6 +64,8 @@ export interface SecurityEvent {
   id: string;
   timestamp: string; // ISO-8601
   sourceIp: string;
+  sourcePort?: number | null;
+  destinationIp?: string | null;
   geo: GeoLocation;
   asn: string;
   isp: string;
@@ -127,6 +130,7 @@ export interface OverviewData {
   authFailureTrend: AuthFailurePoint[];
   eventCategories: DistributionItem[];
   topIsps: IspMetricItem[];
+  telemetry?: Record<string, number>;
 }
 
 export interface CountryAnalyticsItem {
@@ -345,6 +349,22 @@ export interface ServerEnrollment {
   installCommand?: string;
 }
 
+export interface AgentCollectorHealth {
+  configured: boolean;
+  active: boolean;
+  detail?: string;
+  lastEventAt?: string;
+}
+
+export interface AgentHealth {
+  queueDepth: number;
+  droppedEvents: number;
+  rejectedEvents: number;
+  deliveryFailures: number;
+  lastDelivery?: string;
+  collectors: Record<string, AgentCollectorHealth>;
+}
+
 export interface VpsServer {
   id: string;
   name: string;
@@ -374,6 +394,7 @@ export interface VpsServer {
   };
   os: string;
   kernel: string;
+  agentHealth?: AgentHealth;
   /** Present only in the response that creates a server or rotates a credential. */
   enrollment?: ServerEnrollment;
 }
@@ -391,6 +412,28 @@ export interface NewServerPayload {
   enableCaddy: boolean;
   enableSshMonitor: boolean;
   mtlsEnabled: boolean;
+}
+
+export interface SystemStatus {
+  databaseSizeBytes: number;
+  eventCount: number;
+  oldestEvent: string;
+  latestEvent: string;
+  storageLimitBytes: number;
+  storageUsedBytes?: number;
+  availableStorageBytes: number | null;
+  retentionDays: number;
+  lastCleanup: string;
+  lastCleanupResult: Record<string, unknown>;
+  geoip: {
+    available: boolean;
+    country_database: boolean;
+    city_database: boolean;
+    asn_database: boolean;
+    last_update: string | null;
+    age_seconds: number | null;
+  };
+  warnings: string[];
 }
 
 export interface AppSettings {

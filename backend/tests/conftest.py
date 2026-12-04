@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("DASHBOARD_AUTH_MODE", "token")
+os.environ.setdefault("DASHBOARD_API_TOKEN", "test-import-token-0123456789-abcdef")
+os.environ.setdefault("DASHBOARD_PROXY_SECRET", "test-import-secret-0123456789-abcdef")
+
 import asyncio
 import json
 from datetime import datetime, timedelta, timezone
@@ -12,7 +18,7 @@ from httpx import ASGITransport, AsyncClient
 from app.config import Settings
 from app.main import create_app
 
-DASHBOARD_TOKEN = "test-dashboard-token-0123456789"
+DASHBOARD_TOKEN = "test-dashboard-token-0123456789-abcdef"
 
 
 @pytest.fixture

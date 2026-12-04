@@ -36,6 +36,7 @@ CLASSIFICATION_COLORS = {
     "TLS handshake failure": "#94a3b8",
     "HTTP authentication failure": "#f97316",
     "HTTP request denied": "#ef4444",
+    "Reverse proxy failure": "#f97316",
     "Unknown activity": "#64748b",
 }
 
@@ -176,6 +177,12 @@ async def overview(
     status_dist = await _http_status_distribution(db, window, server_id)
     categories = await _event_categories(db, window, server_id)
     top_isps = await _top_isps(db, window, server_id)
+    source_where, source_params = _where(window, server_id)
+    source_rows = await db.fetchall(
+        f"SELECT source, COUNT(*) AS c FROM events WHERE {source_where} GROUP BY source",
+        source_params,
+    )
+    telemetry = {row["source"]: int(row["c"] or 0) for row in source_rows}
 
     def metric(
         metric_id: str,
@@ -274,6 +281,7 @@ async def overview(
         ],
         "eventCategories": categories,
         "topIsps": top_isps,
+        "telemetry": telemetry,
     }
 
 
@@ -898,6 +906,10 @@ async def firewall_analytics(
     s = dict(summary) if summary else {}
     total_blocked = int(s.get("blocked", 0) or 0)
 
+    scan_start_ms = max(
+        window.start_ms,
+        window.end_ms - settings.port_scan_window_minutes * 60_000,
+    )
     scanner_rows = await db.fetchall(
         f"""
         SELECT source_ip, COUNT(*) AS attempts,
@@ -906,11 +918,12 @@ async def firewall_analytics(
                MAX(country_code) AS country_code, MAX(country_name) AS country_name,
                MAX(asn) AS asn, MAX(isp) AS isp
         FROM events WHERE {base} AND action='blocked' AND destination_port IS NOT NULL
+          AND ts_ms >= ?
         GROUP BY source_ip
         HAVING COUNT(DISTINCT destination_port) >= ?
         ORDER BY distinct_ports DESC, attempts DESC LIMIT 50
         """,
-        [*params, settings.port_scan_distinct_ports],
+        [*params, scan_start_ms, settings.port_scan_distinct_ports],
     )
     scanner_ips = [row["source_ip"] for row in scanner_rows]
 

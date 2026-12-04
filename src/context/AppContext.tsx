@@ -179,12 +179,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (settings.demoMode) {
           api.prependMockEvents(batch);
         }
-        setLiveEvents((prev) => [...batch, ...prev].slice(0, 500));
+        setLiveEvents((prev) => {
+          const existing = new Set(prev.map((event) => event.id));
+          const fresh = batch.filter((event) => !existing.has(event.id));
+          return [...fresh, ...prev].slice(0, 500);
+        });
         setTotalStreamEvents((c) => c + batch.length);
       },
       onStatusChange: (state, detail) => {
         setConnectionState(state);
         if (detail) setConnectionDetail(detail);
+      },
+      onReconnect: () => {
+        void refreshServers();
       },
     });
 
@@ -195,7 +202,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       client.dispose();
     };
-  }, [api, settings.demoMode, settings.wsBaseUrl]);
+  }, [api, refreshServers, settings.demoMode, settings.wsBaseUrl]);
 
   useEffect(() => {
     streamRef.current?.updateSelectedServer(selectedServerId);

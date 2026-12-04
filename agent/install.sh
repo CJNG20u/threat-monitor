@@ -14,6 +14,7 @@ ENROLLMENT_TOKEN="${XLAB_ENROLLMENT_TOKEN:-}"
 ENABLE_CADDY=0
 ENABLE_FIREWALL=0
 ENABLE_SSH=0
+ALLOW_INSECURE_HTTP=0
 
 usage() {
   cat <<'EOF'
@@ -21,24 +22,25 @@ Usage: sudo ./install.sh --server https://monitor.example.com [options]
 
 Options:
   --server URL        Central dashboard URL (required for a fresh config)
-  --token TOKEN       One-time enrollment token (or set XLAB_ENROLLMENT_TOKEN)
+  XLAB_ENROLLMENT_TOKEN  One-time token supplied through the environment
   --enable-caddy      Grant the agent read access to the caddy group when present
   --enable-firewall   Grant read access to adm/systemd-journal groups
   --enable-ssh        Grant read access to adm/systemd-journal groups
+  --allow-insecure-http  Explicit opt-in for private/loopback HTTP (never TLS verification off)
   --help              Show this help
 
-The enrollment token can also be supplied through XLAB_ENROLLMENT_TOKEN so it
-does not appear in shell history.
+The enrollment token must be supplied through XLAB_ENROLLMENT_TOKEN so it does
+not appear in process arguments.
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --server) SERVER_URL="${2:-}"; shift 2 ;;
-    --token) ENROLLMENT_TOKEN="${2:-}"; shift 2 ;;
     --enable-caddy) ENABLE_CADDY=1; shift ;;
     --enable-firewall) ENABLE_FIREWALL=1; shift ;;
     --enable-ssh) ENABLE_SSH=1; shift ;;
+    --allow-insecure-http) ALLOW_INSECURE_HTTP=1; shift ;;
     --help|-h) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
   esac
@@ -99,10 +101,16 @@ if [[ ! -f "$CONFIG_DIR/config.yaml" ]]; then
   fi
   install -m 0640 -o root -g "$SERVICE_USER" "$SCRIPT_DIR/config.example.yaml" "$CONFIG_DIR/config.yaml"
   sed -i "s|^server_url:.*|server_url: \"${SERVER_URL}\"|" "$CONFIG_DIR/config.yaml"
+  if [[ "$ALLOW_INSECURE_HTTP" -eq 1 ]]; then
+    sed -i 's/^allow_insecure_http:.*/allow_insecure_http: true/' "$CONFIG_DIR/config.yaml"
+  fi
 else
   echo "Existing configuration preserved: $CONFIG_DIR/config.yaml"
   if [[ -n "$SERVER_URL" ]]; then
     sed -i "s|^server_url:.*|server_url: \"${SERVER_URL}\"|" "$CONFIG_DIR/config.yaml"
+  fi
+  if [[ "$ALLOW_INSECURE_HTTP" -eq 1 ]]; then
+    sed -i 's/^allow_insecure_http:.*/allow_insecure_http: true/' "$CONFIG_DIR/config.yaml"
   fi
 fi
 
@@ -130,16 +138,22 @@ if [[ -n "$ENROLLMENT_TOKEN" ]]; then
   install -m 0600 -o "$SERVICE_USER" -g "$SERVICE_USER" /dev/null "$CONFIG_DIR/agent.token"
   runuser -u "$SERVICE_USER" -- env XLAB_ENROLLMENT_TOKEN="$ENROLLMENT_TOKEN" \
     "$INSTALL_DIR/venv/bin/python" -m xlab_agent enroll --config "$CONFIG_DIR/config.yaml"
-  systemctl enable --now xlab-agent.service
+  systemctl enable xlab-agent.service
+  systemctl restart xlab-agent.service
   echo "xLab agent installed, enrolled and started."
 else
   systemctl enable xlab-agent.service
+  if systemctl is-active --quiet xlab-agent.service; then
+    systemctl restart xlab-agent.service
+    echo "Existing xLab agent service restarted with the updated binaries."
+  fi
   echo "xLab agent installed. Enroll it before starting:"
   echo "  sudo -u $SERVICE_USER env XLAB_ENROLLMENT_TOKEN='<token>' \\"
   echo "    $INSTALL_DIR/venv/bin/python -m xlab_agent enroll --config $CONFIG_DIR/config.yaml"
   echo "  sudo systemctl start xlab-agent"
 fi
 
+echo "Installed agent version: $("$INSTALL_DIR/venv/bin/python" -m xlab_agent --version)"
 echo "Configuration: $CONFIG_DIR/config.yaml"
 echo "Check status: systemctl status xlab-agent"
 echo "Queue status: sudo -u $SERVICE_USER $INSTALL_DIR/venv/bin/python -m xlab_agent status --config $CONFIG_DIR/config.yaml"

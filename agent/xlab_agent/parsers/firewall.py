@@ -96,8 +96,12 @@ def parse_firewall_line(
         f"{destination_ip or '*'}:{destination_port or '*'} "
         f"interface={values.get('IN') or 'unknown'} policy={policy}"
     )
+    content_key = (
+        f"fw:{classification}:{protocol}:{source_ip}:{source_port}:{destination_ip}:"
+        f"{destination_port}:{rule_id or ''}:{values.get('IN') or ''}"
+    )
     event = {
-        "event_id": make_event_id("Linux firewall", timestamp, source_ip, destination_port, origin_key),
+        "event_id": make_event_id("Linux firewall", timestamp, source_ip, destination_port, content_key),
         "timestamp": iso(timestamp),
         "source": "Linux firewall",
         "classification": classification,

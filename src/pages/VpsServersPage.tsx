@@ -58,6 +58,65 @@ const UsageBar: React.FC<{ label: string; value: number; icon: React.ComponentTy
   );
 };
 
+const COLLECTOR_LABELS: Record<string, string> = {
+  caddy_access: 'Caddy access',
+  caddy_runtime: 'Caddy runtime',
+  firewall: 'Firewall',
+  ssh: 'SSH',
+  fail2ban: 'Fail2Ban',
+};
+
+const CollectorHealthPanel: React.FC<{ server: VpsServer }> = ({ server }) => {
+  const health = server.agentHealth;
+  const collectors = Object.entries(health?.collectors || {});
+  const issues = collectors
+    .filter(([, status]) => status.configured && (!status.active || status.detail))
+    .map(([name, status]) => `${COLLECTOR_LABELS[name] || name}: ${status.detail || 'inactive'}`);
+  return (
+    <div className="space-y-2.5 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/35 px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+        <span>
+          Agent <span className="font-mono text-slate-700 dark:text-slate-300">{server.agentVersion || 'unknown version'}</span>
+        </span>
+        <span>Last delivered: {formatRelativeTime(health?.lastDelivery || '')}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+        <span>Queue <strong className="font-mono">{formatCompactNumber(health?.queueDepth || 0)}</strong></span>
+        <span>Dropped <strong className="font-mono text-amber-600 dark:text-amber-400">{formatCompactNumber(health?.droppedEvents || 0)}</strong></span>
+        <span>Rejected <strong className="font-mono text-red-500 dark:text-red-400">{formatCompactNumber(health?.rejectedEvents || 0)}</strong></span>
+        <span>Delivery failures <strong className="font-mono text-amber-600 dark:text-amber-400">{formatCompactNumber(health?.deliveryFailures || 0)}</strong></span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+        {collectors.length === 0 ? (
+          <span className="text-slate-500">No agent collector health data yet</span>
+        ) : (
+          collectors.map(([name, status]) => (
+            <span key={name} className="inline-flex items-center gap-1">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  !status.configured
+                    ? 'bg-slate-400'
+                    : status.active
+                    ? 'bg-emerald-500'
+                    : 'bg-red-500'
+                }`}
+              />
+              <span className={status.active ? 'text-slate-600 dark:text-slate-300' : 'text-amber-600 dark:text-amber-400'}>
+                {COLLECTOR_LABELS[name] || name}
+              </span>
+            </span>
+          ))
+        )}
+      </div>
+      {issues.length > 0 && (
+        <div className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+          {issues.join(' · ')}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export default function VpsServersPage() {
   const {
     api,
@@ -118,7 +177,7 @@ resource_limits:
   const installCommand =
     enrollment?.installCommand ||
     (enrollment
-      ? `sudo ./agent/install.sh --server ${dashboardOrigin} --token ${enrollment.token}`
+      ? `XLAB_ENROLLMENT_TOKEN='<one-time-token>' sudo -E ./agent/install.sh --server ${dashboardOrigin} --enable-caddy --enable-firewall --enable-ssh`
       : '');
 
   const copyText = async (text: string, field: string) => {
@@ -307,11 +366,13 @@ resource_limits:
                 </div>
               </div>
 
+              <CollectorHealthPanel server={srv} />
+
               {/* Collector Services Status + Actions */}
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 dark:text-slate-400">
                   <span>
-                    Caddy:{' '}
+                    Caddy process:{' '}
                     <strong
                       className={
                         srv.services.caddy === 'active'
@@ -326,7 +387,7 @@ resource_limits:
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    Firewall:{' '}
+                    Firewall process:{' '}
                     <strong className="text-emerald-600 dark:text-emerald-400 uppercase">
                       {srv.services.firewallBackend}
                     </strong>

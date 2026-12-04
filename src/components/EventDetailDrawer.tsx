@@ -138,6 +138,20 @@ export const EventDetailDrawer: React.FC = () => {
                   {ev.destinationPort} / {ev.protocol}
                 </dd>
               </div>
+              {ev.sourcePort !== undefined && ev.sourcePort !== null && (
+                <div>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Source Port</dt>
+                  <dd className="font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                    {ev.sourcePort}
+                  </dd>
+                </div>
+              )}
+              {ev.destinationIp && (
+                <div>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Destination IP</dt>
+                  <dd className="font-mono text-slate-800 dark:text-slate-200 mt-0.5">{maskIp(ev.destinationIp, p)}</dd>
+                </div>
+              )}
               {ev.domain && (
                 <div>
                   <dt className="text-xs text-slate-500 dark:text-slate-400">Requested Domain</dt>

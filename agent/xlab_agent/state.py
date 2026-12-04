@@ -59,6 +59,15 @@ class StateStore:
                 except OSError:
                     pass
 
+    def snapshot(self) -> Dict[str, Any]:
+        with self._lock:
+            return json.loads(json.dumps(self._data))
+
+    def restore(self, snapshot: Dict[str, Any]) -> None:
+        with self._lock:
+            self._data = snapshot
+            self._dirty = True
+
     def get_file(self, path: str) -> Dict[str, Any]:
         with self._lock:
             value = self._data["files"].get(path)

@@ -26,11 +26,16 @@ heartbeat_interval_seconds: 30
 request_timeout_seconds: 20
 queue_max_events: 10000
 queue_max_bytes: 52428800
+max_quarantine_events: 1000
+max_quarantine_bytes: 10485760
 max_events_per_cycle: 500
+max_event_bytes: 262144
 max_line_bytes: 65536
 
-# Send existing file contents on first start (false = only new lines).
+# Initial collection: false = only new lines. If true, import at most
+# initial_lookback_bytes from the end of existing files.
 read_from_beginning: false
+initial_lookback_bytes: 1048576
 
 # Optional private CA for a WireGuard-internal HTTPS reverse proxy.
 tls_ca_file: ""

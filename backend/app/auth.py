@@ -7,15 +7,17 @@ import hmac
 import ipaddress
 import secrets
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass
-from typing import Deque, Dict, Optional, Set, Tuple
+from typing import Deque, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, WebSocket, status
 
 from .config import Settings
 from .database import Database, now_ms
+
+_CONTROL_CHARS = set(range(0, 32)) | set(range(127, 160))
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,7 @@ def client_ip(request: Request | WebSocket) -> str:
     return client.host if client else ""
 
 
-def _networks(cidrs) -> list:
+def _networks(cidrs: List[str]) -> list:
     result = []
     for cidr in cidrs:
         try:
@@ -50,6 +52,8 @@ def is_trusted_proxy(ip: str, nets) -> bool:
         address = ipaddress.ip_address(ip)
     except ValueError:
         return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
     return any(address in net for net in nets)
 
 
@@ -60,12 +64,31 @@ def _bearer(request: Request | WebSocket) -> Optional[str]:
     return None
 
 
+def _single_header(request: Request | WebSocket, name: str) -> str:
+    values = request.headers.getlist(name) if hasattr(request.headers, "getlist") else []
+    if not values:
+        values = [request.headers.get(name, "")]
+    values = [value for value in values if value != ""]
+    if len(values) > 1:
+        raise HTTPException(status_code=400, detail="Duplicate authentication headers rejected")
+    return values[0] if values else ""
+
+
+def _valid_identity(value: str) -> bool:
+    if not value or len(value) > 256:
+        return False
+    if any(ord(char) in _CONTROL_CHARS for char in value):
+        return False
+    return "\r" not in value and "\n" not in value
+
+
 async def require_dashboard(request: Request) -> DashboardIdentity:
     settings: Settings = request.app.state.settings
     mode = settings.dashboard_auth_mode
     if mode == "disabled":
-        # Refused at startup in production; only reachable in dev/test.
-        return DashboardIdentity(principal="local-dev", mode="disabled")
+        if settings.environment.lower() != "test":
+            raise HTTPException(status_code=503, detail="Dashboard authentication is disabled")
+        return DashboardIdentity(principal="local-test", mode="disabled")
     if mode == "token":
         provided = _bearer(request)
         if not provided or not hmac.compare_digest(provided, settings.dashboard_api_token):
@@ -76,20 +99,22 @@ async def require_dashboard(request: Request) -> DashboardIdentity:
             )
         return DashboardIdentity(principal="api-token", mode="token")
 
-    # trusted_proxy: fail closed unless the connection comes from an
-    # explicitly configured proxy network and carries the identity header.
+    # Trusted proxy mode. The actual TCP peer must be one of the explicitly
+    # configured Caddy addresses. Forwarded client IP headers are never used
+    # for this decision.
     nets = getattr(request.app.state, "trusted_proxy_networks", [])
     remote = client_ip(request)
     if not is_trusted_proxy(remote, nets):
         raise HTTPException(status_code=403, detail="Untrusted proxy connection")
-    if settings.dashboard_proxy_secret:
-        provided = request.headers.get("x-xlab-proxy-secret", "")
-        if not hmac.compare_digest(provided, settings.dashboard_proxy_secret):
-            raise HTTPException(status_code=403, detail="Invalid proxy authentication")
-    principal = request.headers.get(settings.dashboard_identity_header, "").strip()
-    if not principal:
-        raise HTTPException(status_code=401, detail="Missing authenticated proxy identity")
-    return DashboardIdentity(principal=principal[:256], mode="trusted_proxy")
+    provided_secret = _single_header(request, "x-xlab-proxy-secret")
+    if not provided_secret or not hmac.compare_digest(
+        provided_secret, settings.dashboard_proxy_secret
+    ):
+        raise HTTPException(status_code=403, detail="Invalid proxy authentication")
+    principal = _single_header(request, settings.dashboard_identity_header).strip()
+    if not _valid_identity(principal):
+        raise HTTPException(status_code=401, detail="Missing or invalid proxy identity")
+    return DashboardIdentity(principal=principal, mode="trusted_proxy")
 
 
 async def require_dashboard_write(request: Request) -> DashboardIdentity:
@@ -109,7 +134,9 @@ async def require_dashboard_write(request: Request) -> DashboardIdentity:
             host = request.headers.get("host", "")
             origin_host = urlsplit(origin).netloc
             if origin not in allowed and origin_host != host:
-                raise HTTPException(status_code=403, detail="Cross-origin administrative request rejected")
+                raise HTTPException(
+                    status_code=403, detail="Cross-origin administrative request rejected"
+                )
     return identity
 
 
@@ -122,14 +149,35 @@ def token_prefix(token: str) -> str:
 
 
 def new_agent_token() -> str:
-    return "xlab_agent_" + secrets.token_urlsafe(32)
+    return "xlab_agent_" + secrets.token_urlsafe(48)
 
 
 def new_enrollment_token() -> str:
-    return "xlab_enroll_" + secrets.token_urlsafe(32)
+    return "xlab_enroll_" + secrets.token_urlsafe(48)
+
+
+async def require_agent_peer(request: Request) -> None:
+    settings: Settings = request.app.state.settings
+    if not settings.agent_api_enabled:
+        raise HTTPException(status_code=404, detail="Not found")
+    agent_nets = getattr(request.app.state, "agent_allowed_networks", [])
+    remote = client_ip(request)
+    if not is_trusted_proxy(remote, agent_nets):
+        raise HTTPException(
+            status_code=403, detail="Agent ingestion is restricted to private peers"
+        )
+    limiter = request.app.state.agent_ip_limiter
+    allowed, retry = limiter.allow(f"agent-ip:{remote}")
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Agent rate limit exceeded",
+            headers={"Retry-After": str(retry)},
+        )
 
 
 async def authenticate_agent(request: Request) -> AgentIdentity:
+    await require_agent_peer(request)
     token = _bearer(request)
     if not token or not token.startswith("xlab_agent_"):
         raise HTTPException(
@@ -140,8 +188,8 @@ async def authenticate_agent(request: Request) -> AgentIdentity:
     db: Database = request.app.state.db
     digest = hash_token(token)
     row = await db.fetchone(
-        "SELECT id, server_id, revoked_at_ms, expires_at_ms FROM agent_credentials "
-        "WHERE token_hash = ? AND kind = 'agent'",
+        "SELECT id, server_id, revoked_at_ms, expires_at_ms, last_used_at_ms "
+        "FROM agent_credentials WHERE token_hash = ? AND kind = 'agent'",
         (digest,),
     )
     if row is None:
@@ -153,46 +201,87 @@ async def authenticate_agent(request: Request) -> AgentIdentity:
     server = await db.fetchone("SELECT id FROM servers WHERE id = ?", (row["server_id"],))
     if server is None:
         raise HTTPException(status_code=401, detail="Agent server no longer exists")
-    await db.execute(
-        "UPDATE agent_credentials SET last_used_at_ms = ? WHERE id = ?",
-        (now_ms(), row["id"]),
-    )
+    # Do not perform a write for every authenticated request.
+    last_used = row["last_used_at_ms"] or 0
+    current = now_ms()
+    if current - int(last_used) >= 60_000:
+        await db.execute(
+            "UPDATE agent_credentials SET last_used_at_ms = ? WHERE id = ?",
+            (current, row["id"]),
+        )
     return AgentIdentity(server_id=row["server_id"], credential_id=row["id"])
 
 
 def validate_ws_origin(ws: WebSocket, settings: Settings) -> bool:
     origin = ws.headers.get("origin")
     if not origin:
-        # Non-browser clients must still pass dashboard auth. Browser
-        # handshakes always include Origin, so rejecting is fail-closed for
-        # browser-originated CSWSH attempts.
         return False
     if origin in settings.ws_allowed_origins:
         return True
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return False
     host = ws.headers.get("host", "")
-    origin_host = urlsplit(origin).netloc
-    return bool(host and origin_host == host)
+    return bool(host and parsed.netloc.lower() == host.lower())
 
 
 class SlidingWindowLimiter:
-    """Small in-process limiter for single-worker Uvicorn deployments."""
+    """Bounded in-process limiter for single-worker Uvicorn deployments.
 
-    def __init__(self, limit: int, window_seconds: int = 60) -> None:
+    Buckets expire after a window of inactivity and the number of tracked
+    identities is bounded, so unauthenticated traffic cannot cause unbounded
+    memory growth.
+    """
+
+    def __init__(self, limit: int, window_seconds: int = 60, max_keys: int = 10000) -> None:
         self.limit = max(1, limit)
-        self.window = window_seconds
-        self._events: Dict[str, Deque[float]] = {}
+        self.window = max(1, window_seconds)
+        self.max_keys = max(100, max_keys)
+        self._buckets: "OrderedDict[str, Deque[float]]" = OrderedDict()
+        self._last_cleanup = time.monotonic()
+
+    def _cleanup(self, now: float) -> None:
+        stale = []
+        for key, bucket in self._buckets.items():
+            while bucket and bucket[0] <= now - self.window:
+                bucket.popleft()
+            if not bucket or bucket[-1] <= now - self.window:
+                stale.append(key)
+        for key in stale:
+            self._buckets.pop(key, None)
+        self._last_cleanup = now
+
+    def cleanup(self) -> None:
+        self._cleanup(time.monotonic())
 
     def allow(self, key: str) -> Tuple[bool, int]:
         now = time.monotonic()
-        bucket = self._events.setdefault(key, deque())
+        if now - self._last_cleanup >= self.window:
+            self._cleanup(now)
+        bucket = self._buckets.get(key)
+        if bucket is None:
+            # Evict the least-recently-used identity when the hard bound is hit.
+            if len(self._buckets) >= self.max_keys:
+                self._buckets.popitem(last=False)
+            bucket = deque()
+            self._buckets[key] = bucket
         while bucket and bucket[0] <= now - self.window:
             bucket.popleft()
         if len(bucket) >= self.limit:
             retry = max(1, int(self.window - (now - bucket[0])) + 1)
+            self._buckets.move_to_end(key)
             return False, retry
         bucket.append(now)
-        # Opportunistic cleanup to keep memory bounded.
-        if len(self._events) > 4096:
-            for stale_key in [k for k, v in self._events.items() if not v]:
-                self._events.pop(stale_key, None)
+        self._buckets.move_to_end(key)
         return True, 0
+
+    @property
+    def tracked_keys(self) -> int:
+        return len(self._buckets)
+
+
+def parse_networks(values: List[str]) -> list:
+    return _networks(values)

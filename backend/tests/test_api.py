@@ -14,8 +14,10 @@ async def test_health_open(client):
     response = await client.get("/health")
     assert response.status_code == 200
     body = response.json()
-    assert body["status"] == "ok"
-    assert body["database"] is True
+    assert body["status"] == "alive"
+    ready = await client.get("/ready")
+    assert ready.status_code == 200
+    assert ready.json()["checks"]["database"] is True
 
 
 @pytest.mark.asyncio
@@ -100,9 +102,12 @@ async def test_invalid_payload_and_future_timestamp(client):
     agent_token = enrolled["agent_token"]
     future = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
     result = await ingest(client, agent_token, [event_payload(timestamp=future)])
-    assert result["status"] == 400
+    assert result["status"] == 200
+    assert result["json"]["rejected"] == 1
+    assert result["json"]["results"][0]["status"] == "rejected"
     bad_ip = await ingest(client, agent_token, [event_payload(source_ip="not-an-ip")])
-    assert bad_ip["status"] == 422
+    assert bad_ip["status"] == 200
+    assert bad_ip["json"]["rejected"] == 1
     # Validation errors never echo the submitted value.
     assert "not-an-ip" not in str(bad_ip["json"])
 
@@ -143,6 +148,17 @@ async def test_heartbeat_and_server_metrics(client):
                 "sshMonitor": "active",
                 "mtlsEnabled": True,
             },
+            "queue_depth": 7,
+            "dropped_events": 2,
+            "rejected_events": 1,
+            "delivery_failures": 3,
+            "collectors": {
+                "caddy_access": {
+                    "configured": True,
+                    "active": False,
+                    "detail": "log file not readable",
+                }
+            },
         },
     )
     assert response.status_code == 200
@@ -151,6 +167,11 @@ async def test_heartbeat_and_server_metrics(client):
     assert detail["agentStatus"] == "connected"
     assert detail["cpuUsage"] == 12.5
     assert detail["services"]["caddy"] == "active"
+    assert detail["agentHealth"]["queueDepth"] == 7
+    assert detail["agentHealth"]["droppedEvents"] == 2
+    assert detail["agentHealth"]["rejectedEvents"] == 1
+    assert detail["agentHealth"]["deliveryFailures"] == 3
+    assert detail["agentHealth"]["collectors"]["caddy_access"]["active"] is False
 
 
 @pytest.mark.asyncio
@@ -310,6 +331,19 @@ async def test_settings_never_enable_demo_mode(client):
 
 
 @pytest.mark.asyncio
+async def test_system_status_exposes_storage_and_retention(client):
+    response = await client.get("/api/system/status")
+    assert response.status_code == 200
+    body = response.json()
+    assert "databaseSizeBytes" in body
+    assert "eventCount" in body
+    assert "storageLimitBytes" in body
+    assert "availableStorageBytes" in body
+    assert body["retentionDays"] >= 1
+    assert "geoip" in body
+
+
+@pytest.mark.asyncio
 async def test_delete_server_returns_204(client):
     server = await create_server(client)
     response = await client.delete(f"/api/servers/{server['id']}")
@@ -365,3 +399,65 @@ def test_websocket_requires_auth_and_matching_origin(settings):
             },
         ) as socket:
             socket.send_text("ping")
+
+
+@pytest.mark.asyncio
+async def test_partial_batch_acceptance_and_oversized_event(client):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    future = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    oversized = event_payload(dedupe_key="oversized")
+    oversized["raw_log_summary"] = "x" * 300000
+    result = await ingest(
+        client,
+        token,
+        [
+            event_payload(dedupe_key="valid-partial"),
+            event_payload(timestamp=future, dedupe_key="future-partial"),
+            oversized,
+        ],
+    )
+    assert result["status"] == 200
+    body = result["json"]
+    assert body["accepted"] == 1
+    assert body["rejected"] == 2
+    assert len(body["results"]) == 3
+    assert body["results"][0]["status"] == "accepted"
+    assert body["results"][1]["status"] == "rejected"
+    assert body["results"][2]["status"] == "rejected"
+    stored = (await client.get("/api/events?range=24h")).json()
+    assert len(stored) == 1
+    assert stored[0]["classification"] == "Allowed connection"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_enrollment_is_atomic(client):
+    import asyncio
+
+    server = await create_server(client)
+    token = server["enrollment"]["token"]
+    responses = await asyncio.gather(
+        client.post("/api/agent/enroll", json={"enrollment_token": token}),
+        client.post("/api/agent/enroll", json={"enrollment_token": token}),
+    )
+    statuses = sorted(response.status_code for response in responses)
+    assert statuses == [200, 401]
+
+
+@pytest.mark.asyncio
+async def test_rate_limiter_expires_and_bounds_identities():
+    from app.auth import SlidingWindowLimiter
+
+    limiter = SlidingWindowLimiter(limit=2, window_seconds=1, max_keys=100)
+    for index in range(150):
+        limiter.allow(f"spoof-{index}")
+    assert limiter.tracked_keys <= 100
+    assert limiter.allow("fresh-limit-key")[0] is True
+    assert limiter.allow("fresh-limit-key")[0] is True
+    assert limiter.allow("fresh-limit-key")[0] is False
+    import time
+
+    time.sleep(1.05)
+    # A new allow triggers periodic cleanup of every expired identity.
+    assert limiter.allow("fresh-client")[0] is True
+    assert limiter.tracked_keys <= 2

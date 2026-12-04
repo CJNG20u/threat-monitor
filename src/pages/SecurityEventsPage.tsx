@@ -38,6 +38,7 @@ const CLASSIFICATIONS: EventClassification[] = [
   'TLS handshake failure',
   'HTTP authentication failure',
   'HTTP request denied',
+  'Reverse proxy failure',
   'Unknown activity',
 ];
 

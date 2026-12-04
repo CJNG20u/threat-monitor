@@ -78,9 +78,40 @@ class RetentionManager:
             size_deleted += max(0, count)
             if count <= 0:
                 break
-        if deleted or size_deleted:
+        over_limit = await self.db.database_size_bytes() > max_bytes
+        vacuumed = False
+        if self.settings.vacuum_enabled and (over_limit or (deleted + size_deleted) > 0):
+            last_vacuum = int(await self.db.get_setting("last_vacuum_ms", 0) or 0)
+            if (time.time() * 1000) - last_vacuum >= self.settings.vacuum_min_interval_seconds * 1000:
+                # VACUUM is deliberately rare and only runs when the writer
+                # queue is quiet. Retention deletes alone do not shrink SQLite.
+                try:
+                    await self.db.reclaim_space()
+                    await self.db.set_setting("last_vacuum_ms", int(time.time() * 1000))
+                    vacuumed = True
+                except Exception:  # noqa: BLE001 - maintenance must not fail retention
+                    logger.warning(
+                        "database VACUUM deferred because the database is busy",
+                        exc_info=True,
+                    )
+        else:
             await self.db.checkpoint()
+        finished = int(time.time() * 1000)
+        await self.db.set_setting("last_cleanup_ms", finished)
+        await self.db.set_setting(
+            "last_cleanup_result",
+            {"age_deleted": deleted, "size_deleted": size_deleted, "vacuumed": vacuumed},
+        )
+        if deleted or size_deleted:
             logger.info(
-                "retention removed events (age=%s size=%s)", deleted, size_deleted
+                "retention removed events (age=%s size=%s vacuumed=%s)",
+                deleted,
+                size_deleted,
+                vacuumed,
             )
-        return {"age_deleted": deleted, "size_deleted": size_deleted}
+        return {
+            "age_deleted": deleted,
+            "size_deleted": size_deleted,
+            "vacuumed": vacuumed,
+            "finished_ms": finished,
+        }

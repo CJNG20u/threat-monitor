@@ -37,13 +37,20 @@ class Database:
         await self._run_migrations()
 
     async def _apply_pragmas(self, conn: aiosqlite.Connection) -> None:
-        await conn.execute("PRAGMA journal_mode=WAL")
-        await conn.execute("PRAGMA synchronous=NORMAL")
-        await conn.execute("PRAGMA busy_timeout=5000")
-        await conn.execute("PRAGMA foreign_keys=ON")
-        await conn.execute("PRAGMA temp_store=MEMORY")
-        await conn.execute("PRAGMA cache_size=-16000")
-        await conn.execute("PRAGMA mmap_size=134217728")
+        for pragma in (
+            "PRAGMA journal_mode=WAL",
+            "PRAGMA synchronous=NORMAL",
+            "PRAGMA busy_timeout=5000",
+            "PRAGMA foreign_keys=ON",
+            "PRAGMA temp_store=MEMORY",
+            "PRAGMA cache_size=-16000",
+            "PRAGMA mmap_size=134217728",
+        ):
+            cursor = await conn.execute(pragma)
+            try:
+                await cursor.fetchall()
+            finally:
+                await cursor.close()
 
     async def _run_migrations(self) -> None:
         assert self._writer is not None
@@ -52,7 +59,10 @@ class Database:
             "(version TEXT PRIMARY KEY, applied_at_ms INTEGER NOT NULL)"
         )
         cursor = await self._writer.execute("SELECT version FROM schema_migrations")
-        applied = {row[0] for row in await cursor.fetchall()}
+        try:
+            applied = {row[0] for row in await cursor.fetchall()}
+        finally:
+            await cursor.close()
         for migration in sorted(self.migration_dir.glob("*.sql")):
             version = migration.stem
             if version in applied:
@@ -101,21 +111,29 @@ class Database:
         async with self._write_lock:
             assert self._writer is not None
             cursor = await self._writer.execute(sql, params)
-            await self._writer.commit()
-            return cursor.rowcount
+            try:
+                await self._writer.commit()
+                return cursor.rowcount
+            finally:
+                await cursor.close()
 
     async def executemany(self, sql: str, rows: Iterable[Sequence[Any]]) -> int:
         async with self._write_lock:
             assert self._writer is not None
             before = self._writer.total_changes
-            await self._writer.executemany(sql, list(rows))
-            await self._writer.commit()
-            return self._writer.total_changes - before
+            cursor = await self._writer.executemany(sql, list(rows))
+            try:
+                await self._writer.commit()
+                return self._writer.total_changes - before
+            finally:
+                await cursor.close()
 
-    async def insert_events(self, events: List[Dict[str, Any]]) -> tuple[List[str], int]:
-        """Insert a batch atomically and return (accepted_ids, duplicates)."""
+    async def insert_events(
+        self, events: List[Dict[str, Any]]
+    ) -> tuple[List[str], List[str]]:
+        """Insert a batch atomically and return (accepted_ids, duplicate_ids)."""
         if not events:
-            return [], 0
+            return [], []
         columns = [
             "id", "server_id", "ts_ms", "source", "classification", "action",
             "source_ip", "source_port", "destination_ip", "destination_port",
@@ -146,12 +164,17 @@ class Database:
                     f"SELECT id FROM events WHERE id IN ({marks})", chunk
                 )
                 existing.update(row[0] for row in await cursor.fetchall())
+                await cursor.close()
             new_rows = [row for row, event_id in zip(rows, ids) if event_id not in existing]
             new_ids = [event_id for event_id in ids if event_id not in existing]
+            duplicate_ids = [event_id for event_id in ids if event_id in existing]
             if new_rows:
-                await self._writer.executemany(sql, new_rows)
-                await self._writer.commit()
-        return new_ids, len(events) - len(new_ids)
+                cursor = await self._writer.executemany(sql, new_rows)
+                try:
+                    await self._writer.commit()
+                finally:
+                    await cursor.close()
+        return new_ids, duplicate_ids
 
     async def consume_enrollment_token(
         self, token_hash: str, credential: Dict[str, Any]
@@ -250,7 +273,26 @@ class Database:
     async def checkpoint(self) -> None:
         async with self._write_lock:
             assert self._writer is not None
-            await self._writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            cursor = await self._writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            try:
+                await cursor.fetchall()
+            finally:
+                await cursor.close()
+
+    async def reclaim_space(self) -> None:
+        """Run a full VACUUM only from the low-ingestion maintenance path."""
+        async with self._write_lock:
+            assert self._writer is not None
+            cursor = await self._writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            try:
+                await cursor.fetchall()
+            finally:
+                await cursor.close()
+            cursor = await self._writer.execute("VACUUM")
+            try:
+                await cursor.fetchall()
+            finally:
+                await cursor.close()
 
     async def close(self) -> None:
         self._closed = True

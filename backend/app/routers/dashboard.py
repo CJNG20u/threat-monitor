@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import secrets
+import shutil
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -211,14 +212,20 @@ async def _issue_enrollment(
 
 
 def _install_hint(base_url: str, token: str) -> str:
+    # Never embed the credential in a command line or process listing. The
+    # operator pastes the one-time token into the environment variable.
+    insecure = " --allow-insecure-http" if base_url.startswith("http://") else ""
     return (
-        f"sudo ./agent/install.sh --server {base_url} --token {token} "
-        "--enable-caddy --enable-firewall --enable-ssh"
+        f"XLAB_ENROLLMENT_TOKEN='<one-time-token>' sudo -E ./agent/install.sh "
+        f"--server {base_url} --enable-caddy --enable-firewall --enable-ssh{insecure}"
     )
 
 
 def _public_base(request: Request) -> str:
-    configured = _settings(request).public_url
+    settings = _settings(request)
+    if settings.agent_public_url:
+        return settings.agent_public_url
+    configured = settings.public_url
     if configured:
         return configured
     host = request.headers.get("host") or request.url.netloc
@@ -318,6 +325,51 @@ async def revoke_credential(request: Request, server_id: str):
         (now_ms(), server_id),
     )
     return {"revoked": max(0, count)}
+
+
+@router.get("/system/status", dependencies=[Depends(require_dashboard)])
+async def get_system_status(request: Request):
+    db = _db(request)
+    settings = _settings(request)
+    max_bytes = settings.database_max_mb * 1024 * 1024
+    db_bytes = await db.database_size_bytes()
+    event_count = int(await db.scalar("SELECT COUNT(*) FROM events") or 0)
+    oldest = await db.scalar("SELECT MIN(ts_ms) FROM events")
+    latest = await db.scalar("SELECT MAX(ts_ms) FROM events")
+    last_cleanup = await db.get_setting("last_cleanup_ms", None)
+    last_cleanup_result = await db.get_setting("last_cleanup_result", None)
+    try:
+        disk = shutil.disk_usage(str(settings.data_dir))
+        free_bytes = int(disk.free)
+        data_bytes = int(disk.used)
+    except OSError:
+        free_bytes = None
+        data_bytes = None
+    warnings = []
+    if db_bytes > max_bytes:
+        warnings.append("database storage limit exceeded; oldest events are being removed")
+    elif db_bytes > int(max_bytes * 0.8):
+        warnings.append("database storage is above 80% of the configured limit")
+    if free_bytes is not None and free_bytes < 1024 * 1024 * 1024:
+        warnings.append("less than 1 GB free space on the data volume")
+    if not request.app.state.geoip.status.available:
+        warnings.append("GeoIP databases are unavailable; geolocation is disabled")
+    return {
+        "databaseSizeBytes": db_bytes,
+        "eventCount": event_count,
+        "oldestEvent": iso_from_ms(oldest),
+        "latestEvent": iso_from_ms(latest),
+        "storageLimitBytes": max_bytes,
+        "storageUsedBytes": data_bytes,
+        "availableStorageBytes": free_bytes,
+        "retentionDays": int(
+            await db.get_setting("retention_days", settings.retention_days)
+        ),
+        "lastCleanup": iso_from_ms(int(last_cleanup)) if last_cleanup else "",
+        "lastCleanupResult": last_cleanup_result or {},
+        "geoip": request.app.state.geoip.status.as_dict(),
+        "warnings": warnings,
+    }
 
 
 def _default_settings(request: Request) -> Dict[str, Any]:

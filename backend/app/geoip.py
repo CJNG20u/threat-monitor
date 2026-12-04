@@ -12,6 +12,7 @@ import logging
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
@@ -48,6 +49,8 @@ class GeoIPStatus:
     country: bool = False
     city: bool = False
     asn: bool = False
+    last_update: Optional[str] = None
+    age_seconds: Optional[int] = None
 
     @property
     def available(self) -> bool:
@@ -59,6 +62,8 @@ class GeoIPStatus:
             "country_database": self.country,
             "city_database": self.city,
             "asn_database": self.asn,
+            "last_update": self.last_update,
+            "age_seconds": self.age_seconds,
         }
 
 
@@ -68,13 +73,39 @@ class GeoIPService:
         self.enabled = enabled
         self.cache_size = cache_size
         self._cache: "OrderedDict[str, Dict[str, object]]" = OrderedDict()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._reader_lock = threading.RLock()
         self._country_reader = None
         self._city_reader = None
         self._asn_reader = None
         self.status = GeoIPStatus()
 
-    def open(self) -> None:
+    def _update_age(self) -> None:
+        stamp = self.directory / ".last-update"
+        parsed: Optional[datetime] = None
+        try:
+            text = stamp.read_text(encoding="utf-8").strip()
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except (OSError, ValueError):
+            candidates = list(self.directory.glob("*.mmdb"))
+            if candidates:
+                try:
+                    parsed = datetime.fromtimestamp(
+                        max(path.stat().st_mtime for path in candidates), tz=timezone.utc
+                    )
+                except OSError:
+                    parsed = None
+        if parsed is not None:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            self.status.last_update = parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            self.status.age_seconds = max(
+                0, int((datetime.now(timezone.utc) - parsed).total_seconds())
+            )
+
+    def _open_locked(self) -> None:
+        self.status = GeoIPStatus()
+        self._update_age()
         if not self.enabled:
             logger.info("GeoIP enrichment disabled by configuration")
             return
@@ -82,7 +113,7 @@ class GeoIPService:
             logger.warning("geoip2 package is not installed; geolocation unavailable")
             return
         candidates = {
-            "country": ["GeoLite2-Country.mmdb", "GeoLite2-Country.mmdb.gz"],
+            "country": ["GeoLite2-Country.mmdb"],
             "city": ["GeoLite2-City.mmdb"],
             "asn": ["GeoLite2-ASN.mmdb"],
         }
@@ -106,6 +137,7 @@ class GeoIPService:
                     self._asn_reader = reader
                     self.status.asn = True
                 break
+        self._update_age()
         if self.status.available:
             logger.info(
                 "GeoIP databases loaded (country=%s city=%s asn=%s)",
@@ -119,16 +151,47 @@ class GeoIPService:
                 self.directory,
             )
 
+    def open(self) -> None:
+        with self._reader_lock:
+            self._open_locked()
+
+    def reload(self) -> None:
+        with self._reader_lock:
+            for reader in (self._country_reader, self._city_reader, self._asn_reader):
+                if reader is not None:
+                    try:
+                        reader.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+            self._country_reader = None
+            self._city_reader = None
+            self._asn_reader = None
+            with self._lock:
+                self._cache.clear()
+            self._open_locked()
+
+    def file_signature(self) -> tuple:
+        signature = []
+        for name in ("GeoLite2-Country.mmdb", "GeoLite2-City.mmdb", "GeoLite2-ASN.mmdb"):
+            path = self.directory / name
+            try:
+                stat = path.stat()
+                signature.append((name, stat.st_mtime_ns, stat.st_size))
+            except OSError:
+                signature.append((name, None, None))
+        return tuple(signature)
+
     def close(self) -> None:
-        for reader in (self._country_reader, self._city_reader, self._asn_reader):
-            if reader is not None:
-                try:
-                    reader.close()
-                except Exception:  # noqa: BLE001
-                    pass
-        self._country_reader = None
-        self._city_reader = None
-        self._asn_reader = None
+        with self._reader_lock:
+            for reader in (self._country_reader, self._city_reader, self._asn_reader):
+                if reader is not None:
+                    try:
+                        reader.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+            self._country_reader = None
+            self._city_reader = None
+            self._asn_reader = None
 
     @staticmethod
     def _iso_numeric(alpha2: str) -> str:
@@ -216,7 +279,8 @@ class GeoIPService:
             if cached is not None:
                 self._cache.move_to_end(key)
                 return dict(cached)
-        result = self._lookup_uncached(key)
+        with self._reader_lock:
+            result = self._lookup_uncached(key)
         with self._lock:
             self._cache[key] = result
             self._cache.move_to_end(key)

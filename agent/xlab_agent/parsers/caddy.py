@@ -95,6 +95,14 @@ def _classify(
             auth_outcome,
             f"HTTP {status} matched conservative probe pattern: {method} {path}",
         )
+    if status in {502, 503, 504}:
+        return (
+            "Reverse proxy failure",
+            "info",
+            auth_method,
+            auth_outcome,
+            f"HTTP {status} upstream/reverse-proxy failure observed: {method} {path}",
+        )
     if status == 403:
         return (
             "HTTP request denied",
@@ -192,8 +200,12 @@ def parse_access_line(
         response_size = int(size) if size is not None else None
     except (TypeError, ValueError):
         response_size = None
+    content_key = (
+        f"caddy:{host}:{method}:{path}:{status}:{response_size}:{duration_ms}:"
+        f"{request.get('remote_port')}:{header_value(request.get('headers') or {}, 'User-Agent')}"
+    )
     event = {
-        "event_id": make_event_id(source, timestamp, source_ip, destination_port, origin_key),
+        "event_id": make_event_id(source, timestamp, source_ip, destination_port, content_key),
         "timestamp": iso(timestamp),
         "source": source,
         "classification": classification,
@@ -235,7 +247,16 @@ def parse_runtime_line(
     error = str(data.get("error") or "")
     combined = f"{message} {error}"
     lowered = combined.lower()
-    if "tls" not in lowered and "certificate" not in lowered and "handshake" not in lowered:
+    policy_geo = (
+        ("country" in lowered or "geo" in lowered)
+        and any(word in lowered for word in ("deny", "denied", "block", "blocked", "restrict"))
+    )
+    reverse_proxy_failure = (
+        "reverse_proxy" in lowered and any(word in lowered for word in ("error", "failed", "unavailable"))
+    )
+    if not policy_geo and not reverse_proxy_failure and (
+        "tls" not in lowered and "certificate" not in lowered and "handshake" not in lowered
+    ):
         return None
     timestamp = parse_datetime(data.get("ts")) or now or datetime.now(timezone.utc)
     source_ip = ""
@@ -251,8 +272,21 @@ def parse_runtime_line(
             source_port = _int_or_none(match.group("port"))
     if not source_ip:
         return None
-    cert_failure = any(hint in lowered for hint in CERT_ERROR_HINTS)
-    if cert_failure:
+    if policy_geo:
+        classification = "Country restriction"
+        action = "blocked"
+        source = "Caddy"
+        auth_method = None
+        auth_outcome = None
+        evidence = "Caddy runtime log explicitly reports a geographic policy denial"
+    elif reverse_proxy_failure:
+        classification = "Reverse proxy failure"
+        action = "info"
+        source = "Caddy"
+        auth_method = None
+        auth_outcome = None
+        evidence = "Caddy runtime log reports a reverse-proxy/upstream failure"
+    elif any(hint in lowered for hint in CERT_ERROR_HINTS):
         classification = "mTLS rejection"
         action = "blocked"
         source = "mTLS"
@@ -266,8 +300,9 @@ def parse_runtime_line(
         auth_method = None
         auth_outcome = None
         evidence = "Caddy runtime log reports a TLS handshake failure (not asserted as mTLS)"
+    content_key = f"caddy-runtime:{source}:{message}:{error}:{timestamp.isoformat()}"
     return {
-        "event_id": make_event_id(source, timestamp, source_ip, 443, origin_key),
+        "event_id": make_event_id(source, timestamp, source_ip, 443, content_key),
         "timestamp": iso(timestamp),
         "source": source,
         "classification": classification,

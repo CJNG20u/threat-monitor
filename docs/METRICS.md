@@ -19,7 +19,10 @@ if the previous window is empty, percentage change is `0`.
 | Online VPS Servers | Configured servers whose last heartbeat is within `HEARTBEAT_ONLINE_SECONDS` (default 90 s). The displayed “% healthy” is online/total. |
 
 Trends are actual per-bucket counts. The online-server sparkline reflects the
-current health value, not a historical claim.
+current health value, not a historical claim. The Overview API also returns a
+`telemetry` source count map; zeros are labeled “not observed” in the UI so
+unavailable telemetry is distinguishable from an unobserved-but-configured
+source. Collector availability is shown separately on the VPS page.
 
 ## Caddy analytics
 
@@ -87,8 +90,12 @@ Unlogged traffic is not counted; rate-limited firewall logging can underreport.
 - CPU/RAM/disk/uptime come from the latest heartbeat.
 - `status`: online ≤ 90 s, degraded ≤ 300 s, otherwise offline (configurable).
 - `agentStatus`: connected/reconnecting/disconnected follows the same thresholds.
-- Service statuses are reported by the agent's read-only `systemctl is-active`
-  checks and the configured firewall backend.
+- Service statuses are process-level checks from the agent's read-only
+  `systemctl is-active` calls. Collector health is separate: a running Caddy
+  process does not mean Caddy logs are being collected.
+- Agent health reports queue depth, dropped events, rejected/quarantined events,
+  delivery failures, last delivered event and per-collector configured/active
+  state plus missing-file/permission details.
 
 ## Time ranges
 

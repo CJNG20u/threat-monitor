@@ -67,9 +67,13 @@ class AgentConfig:
     request_timeout_seconds: int = 20
     queue_max_events: int = 10000
     queue_max_bytes: int = 50 * 1024 * 1024
+    max_quarantine_events: int = 1000
+    max_quarantine_bytes: int = 10 * 1024 * 1024
     max_events_per_cycle: int = 500
+    max_event_bytes: int = 256 * 1024
     max_line_bytes: int = 65536
     read_from_beginning: bool = False
+    initial_lookback_bytes: int = 1024 * 1024
     tls_ca_file: str = ""
     tls_client_cert_file: str = ""
     tls_client_key_file: str = ""
@@ -87,6 +91,10 @@ class AgentConfig:
         parts = urlsplit(self.server_url)
         if parts.scheme not in {"https", "http"} or not parts.netloc:
             raise ConfigError("server_url must be an absolute https:// URL")
+        if parts.username or parts.password:
+            raise ConfigError("server_url must not contain credentials")
+        if parts.query or parts.fragment:
+            raise ConfigError("server_url must not contain query strings or fragments")
         if parts.scheme == "http":
             if not self.allow_insecure_http:
                 raise ConfigError(
@@ -109,6 +117,10 @@ class AgentConfig:
             raise ConfigError("max_events_per_cycle must be >= batch_size")
         if self.queue_max_events < 100:
             raise ConfigError("queue_max_events must be >= 100")
+        if self.max_event_bytes < 1024 or self.max_event_bytes > self.max_line_bytes * 8:
+            raise ConfigError("max_event_bytes is outside the supported range")
+        if self.initial_lookback_bytes < 0:
+            raise ConfigError("initial_lookback_bytes must be >= 0")
         if self.poll_interval_seconds < 0.5:
             raise ConfigError("poll_interval_seconds must be >= 0.5")
         if self.heartbeat_interval_seconds < 10:
@@ -170,9 +182,13 @@ def load_config(path: str | Path) -> AgentConfig:
         request_timeout_seconds=int(raw.get("request_timeout_seconds", 20)),
         queue_max_events=int(raw.get("queue_max_events", 10000)),
         queue_max_bytes=int(raw.get("queue_max_bytes", 50 * 1024 * 1024)),
+        max_quarantine_events=int(raw.get("max_quarantine_events", 1000)),
+        max_quarantine_bytes=int(raw.get("max_quarantine_bytes", 10 * 1024 * 1024)),
         max_events_per_cycle=int(raw.get("max_events_per_cycle", 500)),
+        max_event_bytes=int(raw.get("max_event_bytes", 256 * 1024)),
         max_line_bytes=int(raw.get("max_line_bytes", 65536)),
         read_from_beginning=bool(raw.get("read_from_beginning", False)),
+        initial_lookback_bytes=int(raw.get("initial_lookback_bytes", 1024 * 1024)),
         tls_ca_file=str(raw.get("tls_ca_file") or ""),
         tls_client_cert_file=str(raw.get("tls_client_cert_file") or ""),
         tls_client_key_file=str(raw.get("tls_client_key_file") or ""),

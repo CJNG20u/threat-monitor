@@ -23,6 +23,9 @@ async def events_socket(websocket: WebSocket, server_id: str = "all"):
         await websocket.close(code=1008, reason="Authentication required")
         return
     hub = websocket.app.state.hub
+    if len(hub.clients) >= settings.ws_max_clients:
+        await websocket.close(code=1013, reason="Too many live connections")
+        return
     client = await hub.register(websocket, server_id or "all")
     try:
         while True:

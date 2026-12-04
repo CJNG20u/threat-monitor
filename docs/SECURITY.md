@@ -2,91 +2,93 @@
 
 ## Threat model
 
-The platform assumes:
+Trusted: host, Docker daemon, external Caddy configuration and the operator's
+mTLS trust policy.
 
-- The host, Docker daemon and Caddy configuration are trusted.
-- The existing Caddy mTLS policy authenticates dashboard operators.
-- Remote VPS hosts are less trusted than the central server; an agent may be
-  compromised or offline.
-- Log contents are untrusted input. They may contain control characters,
-  spoofed headers, secrets or misleading strings.
+Untrusted: remote VPS hosts, agents, log contents, client-supplied headers,
+request bodies, query strings and WebSocket payloads.
 
 ## Dashboard authentication
 
-`DASHBOARD_AUTH_MODE` supports:
+`trusted_proxy` mode requires all of:
 
-- `trusted_proxy` (default, recommended): the request peer must be inside
-  `TRUSTED_PROXY_CIDRS`; `DASHBOARD_PROXY_SECRET` must match; and the configured
-  identity header must be non-empty. The frontend Nginx adds the secret and
-  forwards only `X-Xlab-User` from Caddy. Caddy overwrites that header from the
-  verified client certificate subject.
-- `token`: `Authorization: Bearer $DASHBOARD_API_TOKEN` with constant-time
-  comparison. Intended for API automation.
-- `disabled`: only allowed outside production; refused at startup in production.
+1. The actual TCP peer is listed exactly in `TRUSTED_PROXY_ADDRESSES` (`/32` or
+   `/128`). Broad Docker/WireGuard networks are rejected at startup.
+2. `X-Xlab-Proxy-Secret` matches `DASHBOARD_PROXY_SECRET` with
+   `hmac.compare_digest`.
+3. The configured identity header (default `X-Xlab-User`) exists, is a single
+   header, is non-empty, contains no control characters, and is ≤256 characters.
+4. The request reaches the private dashboard listener.
 
-The frontend port should bind to loopback or a WireGuard address. If an attacker
-can reach the frontend port directly, they can supply an identity header because
-the port is the trust boundary. Keep it loopback/WireGuard-bound and firewall it.
+Direct clients cannot convert their own identity header into authentication:
+Caddy must overwrite it from `{http.request.tls.client.subject}`. The app never
+derives trust from `X-Forwarded-For`, `Forwarded`, `X-Real-IP` or similar.
 
-## Agent authentication and isolation
+`token` mode validates a strong `DASHBOARD_API_TOKEN`; it is intended for API
+automation. `disabled` is refused except in test mode.
 
-- Enrollment tokens are one-time, expiring and stored as SHA-256 hashes.
-- Agent bearer credentials are random 32-byte values, hashed at rest, scoped to
-  one server and cannot access dashboard/admin endpoints.
-- Revocation takes effect immediately. Rotation revokes old credentials and
-  issues a new enrollment token.
-- The backend derives the server ID from the credential; an agent cannot choose
-  another server identity.
-- Event timestamps are validated against retention and future skew. Batches are
-  size-limited and rate-limited. Duplicate IDs are ignored.
+## Proxy secret requirements
 
-## Reverse proxy and CSRF
+Production startup fails when the secret is missing, a known placeholder, shorter
+than 32 characters, or too low-diversity. The Compose file requires the variable;
+no predictable default exists. Generate with:
 
-- Same-origin only by default; CORS is disabled unless `ALLOWED_ORIGINS` is set.
-- Mutating dashboard requests must be JSON when a body is present and, when an
-  `Origin` header exists, it must match the request host or an allowed origin.
-- WebSocket handshakes require a valid Origin matching the public Host (or an
-  explicit allowlist) plus dashboard authentication. Agent credentials are not
-  accepted.
-- Nginx sends `X-Xlab-Proxy-Secret` to the backend, so direct access to the
-  backend from another container/host without the secret is rejected.
+```bash
+openssl rand -hex 32
+```
+
+Secrets are never logged. `.env` and credential files are ignored by Git.
+
+## Agent boundary
+
+- Agent API is independently restricted to `AGENT_ALLOWED_ADDRESSES`.
+- Enrollment tokens are one-time, expiring and stored hashed; consumption is
+  atomic under the SQLite writer lock.
+- Agent credentials are random 48-byte URL-safe values, stored hashed, tied to
+  one server and cannot call dashboard/admin/WebSocket routes.
+- Revocation is immediate. Rotation revokes old agent and enrollment credentials.
+- Agent-supplied server identity is ignored; server identity comes from the
+  credential.
+- Timestamps are bounded by retention and future skew; event payloads are
+  size-limited; duplicate IDs are ignored.
+- Caddy must return 404 for `/api/agent/*`; agents use the private listener.
 
 ## Input and output safety
 
-- Pydantic schemas use `extra="forbid"` for ingress, bounded strings and typed
-  enums. Validation errors never echo submitted values (which could include
-  enrollment tokens).
-- Raw logs are redacted server-side and agent-side. Authorization, cookies,
-  passwords, tokens, API keys, session identifiers and sensitive query
-  parameters are replaced with `[REDACTED]`. Only a bounded summary is stored.
-- Frontend renders React text nodes (escaped); log text is additionally
-  sanitized for control characters.
-- The PWA service worker enforces `NetworkOnly` for `/api/*`, `/ws/*` and
-  `/health`. Sensitive responses and security logs are never cached.
-- Security headers are set by both Nginx and the backend. API responses use
-  `Cache-Control: no-store`.
+- Pydantic ingress schemas use `extra="forbid"` where appropriate, bounded
+  strings/enums and per-event validation. Validation errors never echo submitted
+  values.
+- Raw logs are redacted on the agent and again on the backend. Authorization,
+  cookies, passwords, tokens, session IDs, API keys and sensitive query parameters
+  become `[REDACTED]`. Only bounded summaries are stored.
+- React escapes rendered text; log text is sanitized for control characters.
+- CSV/JSON exports honor privacy mode, including source IPs, locations,
+  coordinates, domains and raw summaries.
+- Service worker is NetworkOnly for `/api/*`, `/ws/*` and health; sensitive
+  responses are never cached.
+- Security headers are applied by FastAPI to HTML, static assets, API errors and
+  authentication failures. CSP has no `unsafe-eval`; `connect-src` is same-origin.
+  HSTS belongs at Caddy.
 
 ## Containers
 
-- Backend and frontend run as non-root (UID 10001 and 101).
-- Read-only root filesystems; writable tmpfs/volumes only where required.
+- Single non-root application container (UID 10001).
+- Read-only root filesystem; writable tmpfs for `/tmp`; persistent data volume.
 - `cap_drop: ALL`, `no-new-privileges`.
-- Backend port not published. Only the frontend loopback/ WireGuard port is
-  published.
-- No Docker socket, privileged mode or host filesystem mounts.
-- Frontend Nginx config is rendered into tmpfs, so the read-only root works.
+- No privileged mode, Docker socket, host filesystem mount, Nginx or internal
+  Caddy.
+- Only the dashboard and agent listeners are published; both default to loopback
+  and must be firewall-restricted to Caddy/agent peers.
 
 ## Privacy mode
 
-Privacy mode masks IPs, hostnames, domains, cities/locations and coordinates in
-the visible UI, map labels, event details, server cards, tooltips and exports.
-It is a screenshot-protection feature. It is **not** an authorization boundary;
-users who can access the dashboard can disable it.
+Privacy mode masks IPs, hostnames, domains, cities, coordinates, map/tooltip
+details, event details, server cards and exports. It is a screenshot-protection
+feature, not an authorization boundary.
 
 ## Deliberate non-goals
 
-- No remote command execution, remote shell, arbitrary file read or automatic
-  firewall/SSH/Caddy mutation.
-- No automatic IP banning.
-- No automatic third-party IP reputation lookups or analytics trackers.
-- No fabricated incidents, reputation scores, health or historical statistics.
+- No remote shell/command execution, automatic firewall changes, automatic SSH
+  changes or automatic IP banning.
+- No third-party IP reputation lookups by default.
+- No fabricated incidents, health, percentages or historical statistics.

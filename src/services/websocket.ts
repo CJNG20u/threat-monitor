@@ -35,6 +35,7 @@ export interface EventStreamOptions {
   batchIntervalMs?: number;
   onEventsBatch: (events: SecurityEvent[]) => void;
   onStatusChange: (state: ConnectionState, detail?: string) => void;
+  onReconnect?: () => void;
 }
 
 /**
@@ -161,8 +162,12 @@ export class EventStreamClient {
 
       socket.onopen = () => {
         if (this.disposed) return;
+        const wasReconnect = this.attempt > 0;
         this.attempt = 0;
         this.options.onStatusChange('connected', `Live stream: ${url}`);
+        if (wasReconnect && this.options.onReconnect) {
+          this.options.onReconnect();
+        }
       };
 
       socket.onmessage = (msg) => {

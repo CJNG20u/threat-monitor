@@ -115,6 +115,40 @@ def test_caddy_mtls_certificate_and_runtime():
     assert tls["action"] == "info"
 
 
+def test_caddy_reverse_proxy_failure_and_explicit_geo_evidence():
+    failure = parse_access_line(caddy_line(status=502), "file:1:0")
+    assert failure["classification"] == "Reverse proxy failure"
+    assert failure["action"] == "info"
+    geo = json.dumps({
+        "level": "info",
+        "ts": 1764850000.0,
+        "msg": "country geo policy denied request from 203.0.113.9",
+    })
+    event = parse_runtime_line(geo, "journal:caddy:geo")
+    assert event["classification"] == "Country restriction"
+    assert event["action"] == "blocked"
+    proxy = json.dumps({
+        "level": "error",
+        "ts": 1764850000.0,
+        "msg": "reverse_proxy upstream failed from 203.0.113.10:443: dial tcp: connection refused",
+    })
+    event = parse_runtime_line(proxy, "journal:caddy:proxy")
+    assert event["classification"] == "Reverse proxy failure"
+
+
+def test_caddy_and_firewall_ids_are_content_based():
+    first = parse_access_line(caddy_line(), "file:1:0")
+    second = parse_access_line(caddy_line(), "journal:caddy:99")
+    assert first["event_id"] == second["event_id"]
+    ufw = (
+        "Dec  4 11:59:59 host kernel: [12345.678] [UFW BLOCK] IN=eth0 OUT= "
+        "MAC=aa:bb SRC=203.0.113.5 DST=192.0.2.10 PROTO=TCP SPT=44444 DPT=22"
+    )
+    one = parse_firewall_line(ufw, "file:5:0", now=NOW)
+    two = parse_firewall_line(ufw, "journal:kernel:5", now=NOW)
+    assert one["event_id"] == two["event_id"]
+
+
 def test_firewall_ufw_ipv4_and_ipv6():
     ufw = (
         "Dec  4 11:59:59 host kernel: [12345.678] [UFW BLOCK] IN=eth0 OUT= "

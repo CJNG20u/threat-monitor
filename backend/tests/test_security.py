@@ -15,8 +15,8 @@ async def test_trusted_proxy_mode_fails_closed_and_accepts_only_proxy_identity(t
     settings = Settings(
         environment="test",
         dashboard_auth_mode="trusted_proxy",
-        dashboard_proxy_secret="proxy-secret",
-        trusted_proxy_cidrs=["127.0.0.1/32"],
+        dashboard_proxy_secret="proxy-secret-0123456789-abcdefghij",
+        trusted_proxy_addresses=["127.0.0.1/32"],
         data_dir=tmp_path,
         db_path=tmp_path / "db.sqlite",
         geoip_dir=tmp_path / "geoip",
@@ -40,7 +40,7 @@ async def test_trusted_proxy_mode_fails_closed_and_accepts_only_proxy_identity(t
                 "/api/servers",
                 headers={
                     "X-Xlab-User": "operator",
-                    "X-Xlab-Proxy-Secret": "proxy-secret",
+                    "X-Xlab-Proxy-Secret": "proxy-secret-0123456789-abcdefghij",
                 },
             )
             assert response.status_code == 200
@@ -51,8 +51,8 @@ async def test_trusted_proxy_rejects_untrusted_peer(tmp_path):
     settings = Settings(
         environment="test",
         dashboard_auth_mode="trusted_proxy",
-        dashboard_proxy_secret="proxy-secret",
-        trusted_proxy_cidrs=["172.16.0.0/12"],
+        dashboard_proxy_secret="proxy-secret-0123456789-abcdefghij",
+        trusted_proxy_addresses=["172.16.0.1/32"],
         data_dir=tmp_path,
         db_path=tmp_path / "db.sqlite",
         geoip_dir=tmp_path / "geoip",
@@ -66,7 +66,7 @@ async def test_trusted_proxy_rejects_untrusted_peer(tmp_path):
                 "/api/servers",
                 headers={
                     "X-Xlab-User": "operator",
-                    "X-Xlab-Proxy-Secret": "proxy-secret",
+                    "X-Xlab-Proxy-Secret": "proxy-secret-0123456789-abcdefghij",
                 },
             )
             assert response.status_code == 403
@@ -121,3 +121,20 @@ async def test_agent_outage_detection(client, app):
     detail = (await client.get(f"/api/servers/{server['id']}")).json()
     assert detail["status"] == "offline"
     assert detail["agentStatus"] == "disconnected"
+
+
+def test_geoip_update_timestamp_and_reload_status(tmp_path):
+    geo_dir = tmp_path / "geo"
+    geo_dir.mkdir()
+    (geo_dir / ".last-update").write_text("2026-01-01T00:00:00Z", encoding="utf-8")
+    service = GeoIPService(geo_dir, enabled=False)
+    service.open()
+    try:
+        status = service.status.as_dict()
+        assert status["last_update"] == "2026-01-01T00:00:00Z"
+        assert isinstance(status["age_seconds"], int)
+        assert service.file_signature()
+        service.reload()
+        assert service.status.as_dict()["last_update"] == "2026-01-01T00:00:00Z"
+    finally:
+        service.close()

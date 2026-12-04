@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -41,7 +42,12 @@ class FileTail:
         except (ValueError, TypeError):
             partial = b""
         if saved_inode != stat.st_ino:
-            offset = 0 if (config.read_from_beginning or saved_inode is not None) else stat.st_size
+            if saved_inode is None and not config.read_from_beginning:
+                offset = stat.st_size
+            elif saved_inode is None:
+                offset = max(0, stat.st_size - max(0, config.initial_lookback_bytes))
+            else:
+                offset = 0
             partial = b""
         if offset > stat.st_size:
             offset = 0
@@ -84,6 +90,7 @@ class FileTail:
                 continue
             event = parse_line(self.format_name, line, origin_key, config)
             if event:
+                event["_collector"] = self.format_name
                 events.append(event)
         if capped:
             # Do not advance past unprocessed complete lines; they will be
@@ -148,6 +155,28 @@ class JournaldSource:
                 timeout=15,
                 check=False,
             )
+            if completed.returncode != 0 and cursor:
+                # Expired journal cursors are possible after journal vacuuming.
+                logger.warning(
+                    "journald cursor expired/unusable for %s; falling back to lookback window",
+                    self.unit,
+                )
+                fallback = ["journalctl", "--output=json", "--no-pager"]
+                if self.unit in {"kernel", "_kernel"}:
+                    fallback.append("--dmesg")
+                else:
+                    fallback.extend(["--unit", self.unit])
+                since_epoch = int(
+                    datetime.now(timezone.utc).timestamp()
+                    - config.collectors.journald.lookback_seconds
+                )
+                fallback.extend(
+                    ["--since", f"@{since_epoch}", f"--lines={min(config.collectors.journald.max_messages_per_cycle, 1000)}"]
+                )
+                completed = subprocess.run(
+                    fallback, capture_output=True, text=True, timeout=15, check=False
+                )
+                cursor = None
         except FileNotFoundError:
             if not self._missing_warned:
                 logger.warning("journalctl not available; journald collector disabled")
@@ -187,6 +216,7 @@ class JournaldSource:
             else:
                 event = parse_line(self.format_name, message, origin_key, config, now=timestamp)
             if event:
+                event["_collector"] = self.format_name
                 events.append(event)
             if cursor_value:
                 state.set_cursor(self.key, cursor_value)
@@ -233,5 +263,67 @@ def collect_once(
         # Sources return at most max_events_per_cycle; the limit above is
         # enforced again by the caller's queue.
         events.extend(source.read(config, state))
-    state.save()
+    # The caller persists checkpoints only after events are committed to the
+    # durable local queue. Never advance state before that commit.
     return events
+
+
+def collector_health(
+    config: AgentConfig,
+    sources: List[Any],
+    last_event: Optional[Dict[str, float]] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Report configuration and availability for each telemetry class."""
+    grouped: Dict[str, Dict[str, Any]] = {}
+
+    def add(name: str, configured: bool, active: bool, detail: str) -> None:
+        entry = grouped.setdefault(
+            name, {"configured": False, "active": True, "detail": "", "sources": 0}
+        )
+        if configured:
+            entry["configured"] = True
+            entry["sources"] += 1
+            entry["active"] = entry["active"] and active
+            if detail:
+                entry["detail"] = detail
+
+    for source in sources:
+        if isinstance(source, FileTail):
+            try:
+                exists = source.path.exists()
+                readable = exists and os.access(source.path, os.R_OK)
+            except OSError:
+                exists = readable = False
+            detail = ""
+            if not exists:
+                detail = f"missing log file {source.path}"
+            elif not readable:
+                detail = f"log file not readable {source.path}"
+            add(source.format_name, True, readable, detail)
+        elif isinstance(source, JournaldSource):
+            available = shutil.which("journalctl") is not None
+            active = available
+            detail = "" if available else "journalctl is not installed"
+            if available and source.unit not in {"kernel", "_kernel"}:
+                try:
+                    completed = subprocess.run(
+                        ["systemctl", "is-active", "--quiet", source.unit],
+                        timeout=3,
+                        check=False,
+                        capture_output=True,
+                    )
+                    active = completed.returncode == 0
+                    if not active:
+                        detail = f"journald unit {source.unit} is not active"
+                except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+                    detail = "service state could not be checked"
+            add(source.format_name, True, active, detail)
+    for name in ("caddy_access", "caddy_runtime", "firewall", "ssh", "fail2ban"):
+        grouped.setdefault(
+            name, {"configured": False, "active": False, "detail": "not configured", "sources": 0}
+        )
+        if last_event and last_event.get(name):
+            grouped[name]["last_event_at"] = datetime.fromtimestamp(
+                last_event[name], tz=timezone.utc
+            ).isoformat().replace("+00:00", "Z")
+    return grouped

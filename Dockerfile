@@ -1,45 +1,40 @@
 # syntax=docker/dockerfile:1
 
-# Stage 1: build the static PWA shell
-FROM node:22-alpine AS builder
-WORKDIR /app
-
-# Frozen lockfile only. bun.lock is not used by this project.
+# Stage 1: build the approved React PWA
+FROM node:22-alpine AS frontend
+WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
-
-COPY . .
-
-ARG VITE_API_BASE_URL=""
-ARG VITE_WS_BASE_URL=""
-ARG VITE_DEMO_MODE="false"
-
-ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
-ENV VITE_WS_BASE_URL=$VITE_WS_BASE_URL
-ENV VITE_DEMO_MODE=$VITE_DEMO_MODE
-
+COPY index.html vite.config.ts tsconfig.json ./
+COPY public ./public
+COPY src ./src
 RUN npm run build
 
-# Stage 2: unprivileged nginx runtime with a read-only root filesystem
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+# Stage 2: single non-root FastAPI runtime serving PWA + API + WebSocket
+FROM python:3.13-slim AS runtime
 
-ENV APP_PORT=8080 \
-    BACKEND_HOST=backend \
-    BACKEND_PORT=8000 \
-    DASHBOARD_PROXY_SECRET=""
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    STATIC_DIR=/app/static
 
-USER root
-COPY docker/nginx.conf /etc/nginx/nginx.conf
-COPY nginx.conf.template /etc/nginx/templates/default.conf.template
-COPY docker/nginx-entrypoint.sh /usr/local/bin/xlab-entrypoint.sh
-COPY --from=builder --chown=101:101 /app/dist /usr/share/nginx/html
-RUN chmod 0755 /usr/local/bin/xlab-entrypoint.sh
+RUN groupadd --gid 10001 xlab \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin xlab
 
-USER 101:101
-EXPOSE 8080
+WORKDIR /app
+COPY backend/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- "http://127.0.0.1:${APP_PORT}/health" || exit 1
+COPY backend/app ./app
+COPY backend/migrations ./migrations
+COPY --from=frontend /build/dist ./static
 
-ENTRYPOINT ["/usr/local/bin/xlab-entrypoint.sh"]
-CMD ["nginx", "-g", "daemon off;"]
+RUN mkdir -p /data/db /data/geoip && chown -R 10001:10001 /app /data
+
+USER 10001:10001
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)" || exit 1
+
+CMD ["python", "-m", "app"]

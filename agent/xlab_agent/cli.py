@@ -49,9 +49,9 @@ def command_enroll(args: argparse.Namespace) -> int:
     except ConfigError as exc:
         logger.error("configuration error: %s", exc)
         return 2
-    token = args.token or os.environ.get("XLAB_ENROLLMENT_TOKEN", "")
+    token = os.environ.get("XLAB_ENROLLMENT_TOKEN", "")
     if not token:
-        logger.error("an enrollment token is required (--token or XLAB_ENROLLMENT_TOKEN)")
+        logger.error("an enrollment token is required in XLAB_ENROLLMENT_TOKEN")
         return 2
     client = AgentClient(config)
     try:
@@ -130,7 +130,11 @@ def command_status(args: argparse.Namespace) -> int:
     from .queue import PersistentQueue
 
     queue = PersistentQueue(
-        config.state_dir, max_events=config.queue_max_events, max_bytes=config.queue_max_bytes
+        config.state_dir,
+        max_events=config.queue_max_events,
+        max_bytes=config.queue_max_bytes,
+        max_quarantine_events=config.max_quarantine_events,
+        max_quarantine_bytes=config.max_quarantine_bytes,
     )
     try:
         stats = queue.stats()
@@ -140,7 +144,11 @@ def command_status(args: argparse.Namespace) -> int:
     print(f"credential_present: {config.token_path.exists()}")
     print(f"queued_events: {stats['events']}")
     print(f"queued_bytes: {stats['bytes']}")
+    print(f"quarantined_events: {stats['quarantine_events']}")
     print(f"dropped_total: {stats['dropped_total']}")
+    print(f"rejected_total: {stats['rejected_total']}")
+    print(f"delivery_failures: {stats['delivery_failures']}")
+    print(f"last_delivery_ms: {stats['last_delivery_ms']}")
     return 0
 
 
@@ -152,7 +160,6 @@ def build_parser() -> argparse.ArgumentParser:
     enroll = subparsers.add_parser("enroll", help="exchange a one-time enrollment token for an agent credential")
     enroll.add_argument("--config", default="/etc/xlab-agent/config.yaml")
     enroll.add_argument("--server", help="override central server URL")
-    enroll.add_argument("--token", help="one-time enrollment token (or XLAB_ENROLLMENT_TOKEN)")
     enroll.set_defaults(func=command_enroll)
 
     run = subparsers.add_parser("run", help="run the collector service")

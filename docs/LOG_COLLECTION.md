@@ -46,8 +46,10 @@ file and set `caddy_runtime_files`.
 | 495/496 | mTLS rejection | Explicit certificate-required response |
 | Runtime log: client certificate failure | mTLS rejection | Only certificate-specific evidence |
 | Runtime log: other TLS handshake error | TLS handshake failure (informational) | Never called mTLS |
+| Runtime log: explicit geographic policy denial | Country restriction | Only when Caddy says country/geo was denied |
+| 502/503/504 or explicit reverse-proxy failure | Reverse proxy failure | Informational, not an attack |
 | 404 benign path | Unknown activity | Not automatically an attack |
-| 5xx | Unknown activity | Upstream/server observation |
+| 5xx | Unknown activity / reverse proxy failure | Upstream/server observation |
 
 Probe path patterns are conservative (dotfiles, traversal, WordPress/XML-RPC,
 actuator, CGI, `/etc/passwd`, common admin/phpMyAdmin paths).
@@ -150,8 +152,15 @@ log explicitly provides it.
 
 File collectors track inode, byte offset and trailing partial lines in
 `/var/lib/xlab-agent/state.json`. Rotation (new inode) starts reading the new
-file at its beginning. Journald uses persistent cursors. State is written
-atomically with mode 0600.
+file at its beginning. Journald uses persistent cursors; an expired cursor falls
+back to the configured bounded lookback. State is written atomically with mode
+0600 **after** the corresponding events are committed to the durable queue.
+
+Caddy/firewall event IDs are derived from normalized content (not just the log
+source position), so the same event seen through a file and journald is
+deduplicated locally. SSH/Fail2Ban already use semantic IDs. This prevents
+double-counting when both sources are enabled and does not merge distinct events
+whose raw content differs.
 
 ## Redaction
 

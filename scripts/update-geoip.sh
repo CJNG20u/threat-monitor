@@ -17,10 +17,27 @@ for edition in GeoLite2-Country GeoLite2-City GeoLite2-ASN; do
     --data-urlencode "license_key=${MAXMIND_LICENSE_KEY}" \
     --data-urlencode "suffix=tar.gz" \
     -o "${TMP}/${edition}.tar.gz"
-  tar -xzf "${TMP}/${edition}.tar.gz" -C "$TMP"
+  if ! tar -tzf "${TMP}/${edition}.tar.gz" | grep -q '\.mmdb$'; then
+    echo "Download validation failed for ${edition}: no .mmdb in archive" >&2
+    exit 1
+  fi
+  mkdir -p "${TMP}/${edition}"
+  tar -xzf "${TMP}/${edition}.tar.gz" -C "${TMP}/${edition}"
 done
 
-find "$TMP" -name '*.mmdb' -exec cp -f {} "$DEST"/ \;
-chmod 0644 "$DEST"/*.mmdb
-echo "GeoLite2 databases installed in ${DEST}. Restart the backend to load them:"
-echo "  docker compose restart backend"
+# Atomically replace each database only after every download validated.
+for edition in GeoLite2-Country GeoLite2-City GeoLite2-ASN; do
+  source_file="$(find "${TMP}/${edition}" -name "${edition}.mmdb" -print -quit)"
+  if [[ -z "$source_file" || ! -s "$source_file" ]]; then
+    echo "Validated database is missing or empty: ${edition}" >&2
+    exit 1
+  fi
+  install -m 0644 "$source_file" "$DEST/.${edition}.mmdb.tmp"
+  mv -f "$DEST/.${edition}.mmdb.tmp" "$DEST/${edition}.mmdb"
+done
+
+date -u +%Y-%m-%dT%H:%M:%SZ > "$DEST/.last-update"
+chmod 0644 "$DEST"/*.mmdb "$DEST/.last-update"
+echo "GeoLite2 databases atomically installed in ${DEST}."
+echo "The backend reloads changed databases automatically (GEOIP_RELOAD_SECONDS)."
+echo "If needed: docker compose restart app"

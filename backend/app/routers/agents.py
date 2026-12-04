@@ -2,23 +2,32 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import ValidationError
 
 from ..auth import (
     AgentIdentity,
     authenticate_agent,
+    require_agent_peer,
     client_ip,
     hash_token,
     new_agent_token,
     token_prefix,
 )
 from ..database import now_ms
-from ..models import AgentEventBatch, EnrollIn, EnrollOut, HeartbeatIn
-from ..normalization import normalize_batch
+from ..models import (
+    AgentEventBatchRaw,
+    AgentEventIn,
+    EnrollIn,
+    EnrollOut,
+    HeartbeatIn,
+)
+from ..normalization import normalize_event
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
 
@@ -34,7 +43,7 @@ def _limit(request: Request, name: str, key: str):
         )
 
 
-@router.post("/enroll", response_model=EnrollOut)
+@router.post("/enroll", response_model=EnrollOut, dependencies=[Depends(require_agent_peer)])
 async def enroll(request: Request, payload: EnrollIn):
     _limit(request, "enroll_limiter", client_ip(request) or "unknown")
     db = request.app.state.db
@@ -76,6 +85,7 @@ async def enroll(request: Request, payload: EnrollIn):
         "agent_token": agent_token,
         "heartbeat_interval_seconds": settings.agent_heartbeat_interval_seconds,
         "event_batch_size": settings.max_batch_events,
+        "max_event_bytes": settings.max_event_bytes,
         "server_time": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
     return EnrollOut(**fields)
@@ -84,7 +94,7 @@ async def enroll(request: Request, payload: EnrollIn):
 @router.post("/events")
 async def ingest_events(
     request: Request,
-    payload: AgentEventBatch,
+    payload: AgentEventBatchRaw,
     identity: AgentIdentity = Depends(authenticate_agent),
 ):
     settings = request.app.state.settings
@@ -99,26 +109,109 @@ async def ingest_events(
     if server_row is None:
         raise HTTPException(status_code=401, detail="Agent server no longer exists")
     server = dict(server_row)
-    rows, errors = normalize_batch(
-        payload.events,
-        server,
-        request.app.state.geoip,
-        settings.retention_days,
-    )
-    if not rows:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"message": "No valid events", "errors": errors[:10]},
+
+    valid: List[Dict[str, Any]] = []
+    results: List[Dict[str, Any]] = []
+    for index, raw in enumerate(payload.events):
+        if not isinstance(raw, dict):
+            results.append(
+                {"index": index, "event_id": None, "status": "rejected", "error": "event must be an object"}
+            )
+            continue
+        raw_id = raw.get("event_id")
+        event_id = str(raw_id)[:128] if isinstance(raw_id, str) and raw_id else None
+        try:
+            encoded = json.dumps(raw, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        except (TypeError, ValueError):
+            results.append(
+                {"index": index, "event_id": event_id, "status": "rejected", "error": "event is not JSON-serializable"}
+            )
+            continue
+        if len(encoded) > settings.max_event_bytes:
+            results.append(
+                {
+                    "index": index,
+                    "event_id": event_id,
+                    "status": "rejected",
+                    "error": f"event exceeds {settings.max_event_bytes} bytes",
+                }
+            )
+            continue
+        try:
+            event = AgentEventIn.model_validate(raw)
+        except ValidationError as exc:
+            errors = exc.errors()
+            message = str(errors[0].get("msg", "invalid event"))[:200] if errors else "invalid event"
+            results.append(
+                {"index": index, "event_id": event_id, "status": "rejected", "error": message}
+            )
+            continue
+        try:
+            row, _geo = normalize_event(
+                event, server, request.app.state.geoip, settings.retention_days
+            )
+        except (ValueError, TypeError) as exc:
+            results.append(
+                {"index": index, "event_id": event_id, "status": "rejected", "error": str(exc)[:200]}
+            )
+            continue
+        valid.append(
+            {
+                "index": index,
+                "event_id": event_id or str(event.event_id or row["id"]),
+                "row": row,
+            }
         )
+
+    if not valid:
+        return {
+            "accepted": 0,
+            "duplicates": 0,
+            "rejected": len(results),
+            "results": sorted(results, key=lambda item: item["index"]),
+            "server_time": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        }
+
     try:
-        result = await request.app.state.writer.submit(identity.server_id, rows)
+        write_result = await request.app.state.writer.submit(
+            identity.server_id, [item["row"] for item in valid]
+        )
     except OverflowError as exc:
         raise HTTPException(status_code=503, detail="Ingestion queue is full") from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="Server is shutting down") from exc
-    result["rejected"] = result.get("rejected", 0) + len(errors)
-    result["errors"] = errors[:5]
-    return result
+
+    accepted_ids = set(write_result.get("accepted_ids", []))
+    duplicate_ids = set(write_result.get("duplicate_ids", []))
+    for item in valid:
+        row_id = str(item["row"]["id"])
+        if row_id in accepted_ids:
+            status = "accepted"
+            error = None
+        elif row_id in duplicate_ids:
+            status = "duplicate"
+            error = None
+        else:
+            status = "rejected"
+            error = "event was not stored"
+        results.append(
+            {
+                "index": item["index"],
+                "event_id": item["event_id"],
+                "status": status,
+                "error": error,
+            }
+        )
+    accepted = sum(1 for item in results if item["status"] == "accepted")
+    duplicates = sum(1 for item in results if item["status"] == "duplicate")
+    rejected = sum(1 for item in results if item["status"] == "rejected")
+    return {
+        "accepted": accepted,
+        "duplicates": duplicates,
+        "rejected": rejected,
+        "results": sorted(results, key=lambda item: item["index"]),
+        "server_time": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
 
 
 @router.post("/heartbeat")
@@ -135,6 +228,24 @@ async def heartbeat(
         raise HTTPException(status_code=401, detail="Agent server no longer exists")
     timestamp = now_ms()
     services = payload.services
+    collector_status = {
+        name: {
+            "configured": collector.configured,
+            "active": collector.active,
+            "detail": collector.detail,
+            "lastEventAt": (
+                collector.last_event_at.isoformat().replace("+00:00", "Z")
+                if collector.last_event_at is not None
+                else None
+            ),
+        }
+        for name, collector in payload.collectors.items()
+    }
+    last_delivery = (
+        int(payload.last_delivery_at.timestamp() * 1000)
+        if payload.last_delivery_at is not None
+        else None
+    )
     await db.execute(
         """
         UPDATE servers SET
@@ -145,7 +256,11 @@ async def heartbeat(
           last_heartbeat_ms = ?, updated_at_ms = ?,
           agent_status = 'connected',
           caddy_status = ?, firewall_status = ?,
-          firewall_backend = ?, ssh_status = ?
+          firewall_backend = ?, ssh_status = ?,
+          queue_depth = ?, dropped_events = ?, rejected_events = ?,
+          delivery_failures = ?,
+          last_delivery_ms = COALESCE(?, last_delivery_ms),
+          collector_status = ?
         WHERE id = ?
         """,
         (
@@ -162,6 +277,12 @@ async def heartbeat(
             services.firewall,
             services.firewallBackend,
             services.sshMonitor,
+            payload.queue_depth,
+            payload.dropped_events,
+            payload.rejected_events,
+            payload.delivery_failures,
+            last_delivery,
+            json.dumps(collector_status, separators=(",", ":")),
             identity.server_id,
         ),
     )
@@ -170,4 +291,6 @@ async def heartbeat(
         "server_time": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "heartbeat_interval_seconds": settings.agent_heartbeat_interval_seconds,
         "retention_days": settings.retention_days,
+        "max_batch_events": settings.max_batch_events,
+        "max_event_bytes": settings.max_event_bytes,
     }

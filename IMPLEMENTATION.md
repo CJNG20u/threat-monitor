@@ -1,115 +1,109 @@
-# xLab Threat Monitor — Production Implementation Plan
+# xLab Threat Monitor — Production Hardening
 
 Status: **COMPLETE**
-Target version: **1.0.0**
-Baseline commit: `a312d84` (frontend shell)
+Baseline release: `5a2a6fc` (initial production implementation)
+Target: single-container FastAPI + React PWA behind the existing external Caddy.
 
-## Objective
+## Hardening checklist
 
-Turn the approved React PWA into a complete self-hosted monitoring platform:
+### Phase 1 — Authentication and security fixes
+- [x] Remove Nginx-injected proxy secret path
+- [x] Exact trusted proxy addresses (`/32` or `/128` only), no broad Docker/WireGuard trust
+- [x] Constant-time proxy secret comparison
+- [x] Single-header identity validation, length/control-character checks
+- [x] Reject missing identity, missing/wrong secret, untrusted peer
+- [x] Forwarded client IP headers are never used for trust
+- [x] Production startup fails on missing/placeholder/short/low-diversity secrets
+- [x] Authentication-disabled startup refused outside tests
+- [x] Separate agent ingestion authorization boundary and private-peer restriction
+- [x] Regression tests for spoofing and direct-access bypass
 
-- FastAPI + SQLite (WAL) backend with authenticated agent ingestion, GeoIP, analytics, WebSockets and retention.
-- Lightweight read-only Linux agent (systemd, no Docker) for Caddy, firewall, SSH and optional Fail2Ban telemetry.
-- Production Docker Compose stack with an unprivileged Nginx frontend reverse-proxying same-origin `/api` and `/ws`.
-- Preserve the existing frontend design, pages, map, charts, animations, palette and PWA behavior.
+### Phase 2 — Nginx removal and single-container architecture
+- [x] Remove Nginx container, template, entrypoint, Dockerfile/config
+- [x] One multi-stage Dockerfile (Node build → Python runtime)
+- [x] FastAPI serves PWA, hashed assets, manifest, service worker, icons, API, WebSocket, health
+- [x] SPA fallback with API/WS/missing-static 404 protection
+- [x] MIME types and immutable/no-store caching policy
+- [x] Single non-root read-only container with persistent DB and GeoIP mounts
+- [x] Liveness and readiness endpoints
+- [x] Example external Caddy integration and test-only Caddy trust-boundary fixture
 
-## Progress Checklist
+### Phase 3 — Agent reliability and ingestion
+- [x] Per-event validation and partial batch acceptance
+- [x] Per-event accepted/duplicate/rejected results
+- [x] Bounded local quarantine for permanent rejections
+- [x] No silent batch discard on 400/422
+- [x] 413 batch splitting; minimum-batch quarantine; no infinite retry
+- [x] Retry-After and jittered exponential backoff
+- [x] Oversized event handling
+- [x] Persistent queue/dropped/rejected/delivery failure/health counters
+- [x] Checkpoints persisted only after durable queue commit
+- [x] Bounded initial historical import
+- [x] Journald cursor-expiry fallback
+- [x] Content-based duplicate suppression across file/journald
 
-### Phase 1 — Inspection, dependency cleanup, build fixes
-- [x] Repository and frontend contract inspected (`src/types/security.ts`, `src/services/*`, pages)
-- [x] `IMPLEMENTATION.md` created and maintained
-- [x] Renamed package to `xlab-threat-monitor`, version 1.0.0
-- [x] Removed unused dependencies (`@google/genai`, `maplibre-gl`, `express`, `dotenv`, `tsx`, `autoprefixer`, unused types)
-- [x] Committed npm lockfile; removed `bun.lock`; Dockerfile uses `npm ci`
-- [x] Bundled Google fonts locally (14 woff2 files), removed external font/runtime caching and preconnect links
-- [x] Nginx template rendered into tmpfs for read-only root filesystem
-- [x] Same-origin `/api` + `/ws` reverse proxy with no SPA fallthrough
-- [x] TypeScript compile and production build pass
+### Phase 4 — Collectors, GeoIP, storage and backups
+- [x] Caddy reverse-proxy failure and explicit geo-policy evidence
+- [x] Firewall interface/source-destination/port/protocol and IPv4/IPv6 extraction
+- [x] Rate-limited port-scan detection window
+- [x] SSH/Fail2Ban handling retained
+- [x] Atomic GeoIP update, validation, reload, age/status
+- [x] Storage status endpoint, WAL-aware size, bounded vacuum strategy
+- [x] Online backup, integrity validation, retention, restore safety
+- [x] Agent installer version reporting/idempotent restart
 
-### Phase 2 — Backend foundation, auth, API contracts
-- [x] Config, structured JSON logging, security headers, restricted CORS/CSRF posture
-- [x] SQLite WAL database, migrations, indexes, settings
-- [x] Pydantic models and API schemas matching the frontend
-- [x] Dashboard authentication (trusted proxy identity + shared secret / bearer token), fail-closed
-- [x] All required dashboard endpoints with real empty-state responses
-- [x] Retention/cleanup + storage limits (configurable days and MB)
-- [x] Health endpoint and GeoIP availability status
+### Phase 5 — Dashboard health and frontend integration
+- [x] Agent version, last delivery, queue/dropped/rejected/failure reporting
+- [x] Collector configured/active state and missing permission/file warnings
+- [x] Process status separated from collector status
+- [x] WebSocket reconnect resync and frontend deduplication
+- [x] Observed-telemetry source labels on Overview
+- [x] Privacy mode extended to destination IPs and JSON exports
+- [x] Existing design/palette/pages/map/PWA preserved
 
-### Phase 3 — Agent, enrollment, ingestion, heartbeats
-- [x] Server CRUD with one-time enrollment tokens
-- [x] Agent enroll / events / heartbeat endpoints with hashed credentials
-- [x] Credential rotation and revocation (API + dashboard controls)
-- [x] Bounded ingestion queue, batch validation, dedupe, rate limits, size limits
-- [x] Agent package: config, install/uninstall, systemd, persistent offsets/queue
-- [x] Journald cursor tracking, log rotation, reconnect/backoff, graceful shutdown
-- [x] CPU/RAM/disk/uptime/service monitoring
+### Phase 6 — Tests, performance and documentation
+- [x] Backend tests incl. partial batches, concurrency, rate limiter, static, headers, auth
+- [x] Agent tests incl. quarantine, checkpoints, content dedupe, Caddy/system fixtures
+- [x] Temporary Caddy trust-boundary integration test
+- [x] Single-container Docker build/health verification
+- [x] Documentation updated for single-container/Caddy/WireGuard/backup/security
+- [x] Final full test run
 
-### Phase 4 — Parsers and GeoIP
-- [x] Caddy JSON access/runtime parser with conservative classification
-- [x] Firewall parser (UFW, nftables, iptables, netfilter) IPv4/IPv6
-- [x] SSH and optional Fail2Ban parsers
-- [x] Redaction of credentials/tokens/cookies/query secrets
-- [x] MaxMind GeoLite2 Country/City/ASN enrichment with cache; graceful absence
-- [x] Trusted proxy handling for forwarded IPs
+## Verification log
 
-### Phase 5 — Real analytics, frontend integration, live map
-- [x] Overview, events, countries, ports, traffic, Caddy, firewall, SSH, IP, servers, settings
-- [x] Time-range and server filters
-- [x] WebSocket auth, origin validation, bounded buffering/batching
-- [x] Frontend bounded WS buffer + payload validation
-- [x] Map excludes unknown geolocation; real arcs/heatmap
-- [x] Demo mode isolated; production disconnected state never substitutes mocks
+| Check | Result |
+| --- | --- |
+| `npm run lint` | pass |
+| `npm test` | 11 passed |
+| `npm run build` | pass; PWA generated |
+| `cd backend && python -m pytest` | 30 passed |
+| `cd agent && python -m pytest` | 20 passed |
+| Playwright browser suite | 4 passed, screenshot test skipped without `SCREENSHOTS=1` |
+| Temporary Caddy trust test | passed (`through_caddy=200`, `direct_spoof=403`) |
+| Single-container `docker compose build` | pass |
+| Compose health (`/health`, `/ready`) | pass; DB/writer/initialization ready |
+| Unauthenticated API | 403 fail-closed |
+| Agent enrollment, event ingestion, partial rejection | pass |
+| WebSocket through FastAPI | event received |
+| Restart persistence | server/event persisted |
+| Online backup + integrity check | pass |
+| Restore + integrity check + restart | pass |
+| Synthetic ingestion benchmark | 5,000 events in ~0.58 s (~8,700 events/s local loopback) |
+| Idle container footprint | ~44 MB RSS, ~0.14% CPU after benchmark |
+| Agent idle | ~30 MB RSS at 1 s test polling |
 
-### Phase 6 — Docker, hardening, docs
-- [x] Backend/frontend Dockerfiles, Compose, volumes, healthchecks, non-root/read-only
-- [x] `.env.example`, `.dockerignore`
-- [x] README + docs (install, agent, Caddy, firewall, SSH, GeoIP, WireGuard, mTLS, backup, upgrade, troubleshooting)
-- [x] Metric definitions and limitations documented
+The benchmark is a local synthetic loopback test, not a production log-volume
+promise. Real throughput depends on event size, database disk, retention and host
+load.
 
-### Phase 7 — Tests and verification
-- [x] Backend pytest suite (contracts, auth, enrollment, isolation/revocation, ingestion, dedupe, multi-server IDs, IPv6, GeoIP, analytics, ranges, retention, WS, invalid payloads, redaction, outage)
-- [x] Agent pytest suite (Caddy/firewall/SSH/Fail2Ban parsing, IPv6, redaction, queue, offsets, rotation, partial lines)
-- [x] Frontend Vitest suite (API production/demo, 204, disconnected errors, WS validation/bounded buffer, privacy masking)
-- [x] Playwright browser smoke tests (production disconnected, demo dashboard/map/fleet, privacy, PWA)
-- [x] Docker Compose build, health, fresh-volume startup, restart persistence
-- [x] Measured resource usage and documented unverified items
+## Remaining limitations
 
-## Architectural Decisions
-
-1. **Single-writer SQLite with WAL.** `aiosqlite` write connection serialized through a bounded queue; readers open short-lived connections. Batched transactions keep ingestion efficient on 2 CPU / 2 GB.
-2. **Agents parse, backend normalizes/enriches.** Agents convert local log formats to a strict schema. The backend re-validates classification/action, redacts again, scopes IDs per server, applies GeoIP and stores.
-3. **Dashboard auth is explicit and fail-closed.** `trusted_proxy` requires an allow-listed proxy CIDR, a shared proxy secret and an identity header. `token` mode is available for automation, disabled in production otherwise.
-4. **Same-origin only by default.** No CORS unless explicitly configured. Nginx proxies `/api/*` and `/ws/*`; the backend publishes no port.
-5. **Unknown geolocation is `XX` with zero coordinates and is excluded from map arcs.** No random or invented locations. IP reputation is disabled by default.
-6. **Demo mode is frontend-local.** FastAPI always reports `demoMode: false`; demo data is never sent to or stored by the backend.
-7. **Conservative classification.** 403 is not automatically a country block, 404 is not automatically an attack, 200 is not authentication, and generic TLS errors are informational, not mTLS rejections.
-8. **Agent-supplied event IDs are server-scoped** before storage so identical log lines on two VPS nodes cannot collide.
-
-## Verification Log
-
-| Phase | Command / Check | Result |
-| --- | --- | --- |
-| 1 | `npm run lint` | pass |
-| 1 | `npm run build` | pass (production PWA, 45 precache entries) |
-| 2–4 | `cd backend && python -m pytest` | **20 passed** |
-| 3–4 | `cd agent && python -m pytest` | **16 passed** |
-| 5 | `npm test` (Vitest) | **11 passed** |
-| 5–7 | Playwright (Docker Playwright image) | **4 passed**, screenshot test skipped without `SCREENSHOTS=1` |
-| 6 | `docker compose build` | backend + frontend images built |
-| 6 | Fresh `docker compose -p xlabfinal up -d --build` | both containers healthy |
-| 6 | `GET /health` through frontend | `200 ok` |
-| 6 | Unauthenticated `GET /api/overview` | `401` (fail closed) |
-| 6 | Trusted proxy header create server | `201`, enrollment token returned |
-| 6 | Agent enroll + events + heartbeat through Nginx | accepted, visible in analytics |
-| 6 | WebSocket through Nginx + Caddy-style identity header | handshake accepted, event received |
-| 6 | `docker compose restart` | servers/events persisted |
-| 7 | Idle `docker stats` | backend ≈37 MB, frontend ≈5 MB |
-| 7 | Agent RSS/CPU sample | ≈30 MB, ≈1% at 1 s test polling (default 2 s lower) |
-
-## Remaining / Unverified
-
-- MaxMind GeoLite2 databases and live remote VPS logs were not present in this environment; parsers/enrichment are verified with labeled synthetic fixtures and graceful no-GeoIP behavior.
-- Caddy mTLS termination is deployment-specific and must be verified against the user's existing Caddy configuration.
-- The default host port `8080` was occupied by an unrelated service in the verification environment, so Docker verification used `APP_PORT=18080`/`18081`.
-- Real-world rate-limited firewall logging underreports traffic by design; the UI/docs state this limitation.
-- `agent/install.sh` and `uninstall.sh` were syntax-checked and the agent CLI/service was exercised manually, but the systemd installer itself could not be executed in this container (no root/systemd). Verify on a disposable Debian/Ubuntu VM before rollout.
+- Real MaxMind databases and live remote agents were not available in this
+  environment; no-GeoIP behavior is verified, real enrichment is operator-tested.
+- The actual external Caddy mTLS/geo/WireGuard deployment must be verified by the
+  operator; the test-only Caddy fixture validates header overwrite/trust logic,
+  not the production certificate chain.
+- Rate-limited firewall logging underreports traffic by design.
+- The systemd agent installer was syntax-checked and runtime-tested manually, but
+  installing on a real Debian/Ubuntu host still requires operator verification.
+- Synthetic benchmark numbers are environment-specific.

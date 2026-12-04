@@ -1,37 +1,47 @@
 services:
-  backend:
+  app:
     build:
-      context: ./backend
+      context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
       ENVIRONMENT: production
       BACKEND_HOST: 0.0.0.0
       BACKEND_PORT: 8000
+      STATIC_DIR: /app/static
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_PATH: /data/db/threat-monitor.db
       GEOIP_DIR: /data/geoip
       GEOIP_ENABLED: ${GEOIP_ENABLED:-true}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      AGENT_PUBLIC_URL: ${AGENT_PUBLIC_URL:-}
       DASHBOARD_AUTH_MODE: ${DASHBOARD_AUTH_MODE:-trusted_proxy}
       DASHBOARD_API_TOKEN: ${DASHBOARD_API_TOKEN:-}
+      DASHBOARD_API_TOKEN_FILE: ${DASHBOARD_API_TOKEN_FILE:-}
       DASHBOARD_IDENTITY_HEADER: ${DASHBOARD_IDENTITY_HEADER:-X-Xlab-User}
-      DASHBOARD_PROXY_SECRET: ${DASHBOARD_PROXY_SECRET:-xlab-change-this-proxy-secret}
-      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-127.0.0.1/32,::1/128,172.16.0.0/12}
-      PUBLIC_URL: ${PUBLIC_URL:-}
+      DASHBOARD_PROXY_SECRET: ${DASHBOARD_PROXY_SECRET:-}
+      DASHBOARD_PROXY_SECRET_FILE: ${DASHBOARD_PROXY_SECRET_FILE:-}
+      TRUSTED_PROXY_ADDRESSES: ${TRUSTED_PROXY_ADDRESSES:-127.0.0.1/32,::1/128}
+      AGENT_API_ENABLED: ${AGENT_API_ENABLED:-true}
+      AGENT_ALLOWED_ADDRESSES: ${AGENT_ALLOWED_ADDRESSES:-127.0.0.1/32,::1/128}
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
       DATABASE_MAX_MB: ${DATABASE_MAX_MB:-4096}
       MAX_BATCH_EVENTS: ${MAX_BATCH_EVENTS:-500}
+      MAX_EVENT_BYTES: ${MAX_EVENT_BYTES:-262144}
       SSH_BRUTEFORCE_THRESHOLD: ${SSH_BRUTEFORCE_THRESHOLD:-8}
       SSH_BRUTEFORCE_WINDOW_MINUTES: ${SSH_BRUTEFORCE_WINDOW_MINUTES:-15}
       PORT_SCAN_DISTINCT_PORTS: ${PORT_SCAN_DISTINCT_PORTS:-15}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       WS_ALLOWED_ORIGINS: ${WS_ALLOWED_ORIGINS:-}
+      WS_MAX_CLIENTS: ${WS_MAX_CLIENTS:-100}
+      GEOIP_RELOAD_SECONDS: ${GEOIP_RELOAD_SECONDS:-300}
       IP_REPUTATION_ENABLED: ${IP_REPUTATION_ENABLED:-false}
     volumes:
       - xlab-db:/data/db
       - ./geoip:/data/geoip:ro
-    expose:
-      - "8000"
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8000}:8000"
+      - "${AGENT_BIND_ADDRESS:-127.0.0.1}:${AGENT_PORT:-8001}:8000"
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -45,7 +55,7 @@ services:
           "CMD",
           "python",
           "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)",
         ]
       interval: 30s
       timeout: 5s
@@ -56,56 +66,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    networks:
-      - xlab
-
-  frontend:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
-        VITE_WS_BASE_URL: ${VITE_WS_BASE_URL:-}
-        VITE_DEMO_MODE: ${VITE_DEMO_MODE:-false}
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    environment:
-      APP_PORT: ${APP_PORT:-8080}
-      BACKEND_HOST: backend
-      BACKEND_PORT: 8000
-      DASHBOARD_PROXY_SECRET: ${DASHBOARD_PROXY_SECRET:-xlab-change-this-proxy-secret}
-    ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:${APP_PORT:-8080}"
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "wget -qO- http://127.0.0.1:$${APP_PORT}/health || exit 1",
-        ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    networks:
-      - xlab
 
 volumes:
   xlab-db:
-
-networks:
-  xlab:
-    driver: bridge

@@ -17,3 +17,5 @@ agent/.venv/
 geoip/*.mmdb
 geoip/*.mmdb.gz
 data/
+
+backups/

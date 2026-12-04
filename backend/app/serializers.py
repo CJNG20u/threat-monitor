@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
@@ -59,6 +60,14 @@ def server_to_api(
         "agentStatus": agent_status,
         "agentVersion": row_value(row, "agent_version", ""),
         "lastHeartbeat": iso_from_ms(row_value(row, "last_heartbeat_ms")),
+        "agentHealth": {
+            "queueDepth": int(row_value(row, "queue_depth", 0) or 0),
+            "droppedEvents": int(row_value(row, "dropped_events", 0) or 0),
+            "rejectedEvents": int(row_value(row, "rejected_events", 0) or 0),
+            "deliveryFailures": int(row_value(row, "delivery_failures", 0) or 0),
+            "lastDelivery": iso_from_ms(row_value(row, "last_delivery_ms")),
+            "collectors": _json_object(row_value(row, "collector_status", "{}")),
+        },
         "cpuUsage": round(float(row_value(row, "cpu_usage", 0.0) or 0.0), 1),
         "ramUsage": round(float(row_value(row, "ram_usage", 0.0) or 0.0), 1),
         "diskUsage": round(float(row_value(row, "disk_usage", 0.0) or 0.0), 1),
@@ -77,6 +86,16 @@ def server_to_api(
     }
 
 
+def _json_object(value: Any) -> Dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    try:
+        parsed = json.loads(value or "{}")
+        return parsed if isinstance(parsed, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
 def event_to_api(row: Mapping[str, Any], server: Mapping[str, Any]) -> Dict[str, Any]:
     country_code = row_value(row, "country_code", "") or "XX"
     latitude = row_value(row, "latitude")
@@ -91,6 +110,8 @@ def event_to_api(row: Mapping[str, Any], server: Mapping[str, Any]) -> Dict[str,
         "id": row_value(row, "id", ""),
         "timestamp": iso_from_ms(row_value(row, "ts_ms")),
         "sourceIp": row_value(row, "source_ip", ""),
+        "sourcePort": row_value(row, "source_port"),
+        "destinationIp": row_value(row, "destination_ip") or None,
         "geo": {
             "countryCode": country_code,
             "isoNumeric": row_value(row, "iso_numeric", ""),

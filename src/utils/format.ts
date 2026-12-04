@@ -187,6 +187,7 @@ export function exportEventsToJson(events: SecurityEvent[], privacyMode: boolean
   const payload = events.map((ev) => ({
     ...ev,
     sourceIp: maskIp(ev.sourceIp, privacyMode),
+    destinationIp: ev.destinationIp ? maskIp(ev.destinationIp, privacyMode) : ev.destinationIp,
     rawLogSummary: privacyMode
       ? ev.rawLogSummary.replace(ev.sourceIp, maskIp(ev.sourceIp, true))
       : ev.rawLogSummary,

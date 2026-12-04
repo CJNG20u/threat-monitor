@@ -17,9 +17,10 @@ logger = logging.getLogger(__name__)
 
 
 class AgentHttpError(Exception):
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, retry_after: int = 0) -> None:
         super().__init__(message)
         self.status = status
+        self.retry_after = max(0, retry_after)
 
 
 class AgentNetworkError(Exception):
@@ -88,6 +89,11 @@ class AgentClient:
                     return {}
                 return json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
+            retry_after = 0
+            try:
+                retry_after = int(exc.headers.get("Retry-After", "0") or 0)
+            except (TypeError, ValueError, AttributeError):
+                retry_after = 0
             detail = ""
             try:
                 body_text = exc.read().decode("utf-8", "replace")
@@ -95,7 +101,7 @@ class AgentClient:
                 detail = str(parsed.get("detail") or parsed.get("message") or "")[:300]
             except (ValueError, OSError, AttributeError):
                 detail = ""
-            raise AgentHttpError(exc.code, detail or f"HTTP {exc.code}") from exc
+            raise AgentHttpError(exc.code, detail or f"HTTP {exc.code}", retry_after) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise AgentNetworkError(f"central server unreachable: {exc}") from exc
         except ValueError as exc:

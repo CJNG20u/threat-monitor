@@ -26,6 +26,7 @@ EventClassification = Literal[
     "TLS handshake failure",
     "HTTP authentication failure",
     "HTTP request denied",
+    "Reverse proxy failure",
     "Unknown activity",
 ]
 ProtocolType = Literal["TCP", "UDP", "HTTPS", "HTTP", "SSH", "TLS", "ICMP", "ICMPv6"]
@@ -47,6 +48,7 @@ CLASSIFICATION_ACTION: Dict[str, str] = {
     "TLS handshake failure": "info",
     "HTTP authentication failure": "suspicious",
     "HTTP request denied": "blocked",
+    "Reverse proxy failure": "info",
     "Unknown activity": "info",
 }
 
@@ -188,23 +190,42 @@ class AgentEventIn(BaseModel):
         return self
 
 
-class AgentEventBatch(BaseModel):
+class AgentEventBatchRaw(BaseModel):
+    """Raw batch envelope.
+
+    Individual events are validated one at a time so one malformed event cannot
+    discard valid telemetry from the same batch.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
-    events: List[AgentEventIn] = Field(min_length=1)
+    events: List[Any] = Field(min_length=1, max_length=5000)
     agent_version: Optional[str] = Field(default=None, max_length=64)
     sent_at: Optional[Any] = None
-
-    @field_validator("events")
-    @classmethod
-    def _max_events(cls, value: List[AgentEventIn]) -> List[AgentEventIn]:
-        if len(value) > 5000:
-            raise ValueError("event batch too large")
-        return value
 
     @field_validator("sent_at")
     @classmethod
     def _sent_at(cls, value: Any) -> Optional[datetime]:
+        return parse_timestamp(value) if value is not None else None
+
+
+class AgentEventBatch(AgentEventBatchRaw):
+    """Backward-compatible strict batch schema used by tests/older callers."""
+
+    events: List[AgentEventIn] = Field(min_length=1)
+
+
+class CollectorHealth(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    configured: bool = False
+    active: bool = False
+    detail: str = Field(default="", max_length=256)
+    last_event_at: Optional[Any] = None
+
+    @field_validator("last_event_at")
+    @classmethod
+    def _last_event(cls, value: Any) -> Optional[datetime]:
         return parse_timestamp(value) if value is not None else None
 
 
@@ -232,6 +253,16 @@ class HeartbeatIn(BaseModel):
     services: HeartbeatServices = Field(default_factory=HeartbeatServices)
     collected_at: Optional[Any] = None
     queue_depth: int = Field(default=0, ge=0)
+    dropped_events: int = Field(default=0, ge=0)
+    rejected_events: int = Field(default=0, ge=0)
+    delivery_failures: int = Field(default=0, ge=0)
+    last_delivery_at: Optional[Any] = None
+    collectors: Dict[str, CollectorHealth] = Field(default_factory=dict)
+
+    @field_validator("last_delivery_at")
+    @classmethod
+    def _last_delivery(cls, value: Any) -> Optional[datetime]:
+        return parse_timestamp(value) if value is not None else None
 
     @field_validator("collected_at")
     @classmethod
@@ -255,6 +286,7 @@ class EnrollOut(BaseModel):
     agent_token: str
     heartbeat_interval_seconds: int
     event_batch_size: int
+    max_event_bytes: int
     server_time: str
 
 

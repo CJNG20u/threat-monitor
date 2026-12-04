@@ -1,15 +1,53 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, EyeOff, RefreshCw, Server, Shield, Smartphone } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { PWAInstallButton } from '../components/PWAControls';
 import { useApp } from '../context/AppContext';
-import type { AppSettings } from '../types/security';
+import type { AppSettings, SystemStatus } from '../types/security';
+import { formatCompactNumber, formatRelativeTime } from '../utils/format';
+
+function formatBytes(value: number): string {
+  if (value >= 1024 * 1024 * 1024) return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${value} B`;
+}
 
 export default function SettingsPage() {
-  const { settings, updateSettings, servers, setCurrentPage, appVersion, connectionState, connectionDetail } = useApp();
+  const { api, settings, updateSettings, servers, setCurrentPage, appVersion, connectionState, connectionDetail } = useApp();
   const [apiUrl, setApiUrl] = useState(settings.apiBaseUrl);
   const [wsUrl, setWsUrl] = useState(settings.wsBaseUrl);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
+  const [systemStatusError, setSystemStatusError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (settings.demoMode) {
+      setSystemStatus(null);
+      setSystemStatusError(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+    api
+      .getSystemStatus()
+      .then((status) => {
+        if (!cancelled) {
+          setSystemStatus(status);
+          setSystemStatusError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSystemStatus(null);
+          setSystemStatusError(err instanceof Error ? err.message : 'Storage status unavailable');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, settings.demoMode, settings.apiBaseUrl]);
 
   const handleSaveEndpoints = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,6 +301,39 @@ export default function SettingsPage() {
           </div>
         </section>
       </div>
+
+      {/* Storage, retention and GeoIP status */}
+      <section className="soc-panel rounded-xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Storage, Retention & GeoIP Status
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            {systemStatus?.geoip.available ? 'GeoIP available' : 'GeoIP unavailable / degraded'}
+          </span>
+        </div>
+        {settings.demoMode ? (
+          <p className="text-xs text-slate-500">Storage status is not queried in demonstration mode.</p>
+        ) : systemStatusError ? (
+          <p className="text-xs text-amber-600 dark:text-amber-400">{systemStatusError}</p>
+        ) : systemStatus ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+            <div><div className="text-slate-500">Database</div><div className="font-mono mt-0.5">{formatBytes(systemStatus.databaseSizeBytes)}</div></div>
+            <div><div className="text-slate-500">Events</div><div className="font-mono mt-0.5">{formatCompactNumber(systemStatus.eventCount)}</div></div>
+            <div><div className="text-slate-500">Retention</div><div className="font-mono mt-0.5">{systemStatus.retentionDays}d</div></div>
+            <div><div className="text-slate-500">Available</div><div className="font-mono mt-0.5">{systemStatus.availableStorageBytes === null ? 'Unknown' : formatBytes(systemStatus.availableStorageBytes)}</div></div>
+            <div><div className="text-slate-500">Last cleanup</div><div className="font-mono mt-0.5">{formatRelativeTime(systemStatus.lastCleanup)}</div></div>
+            <div><div className="text-slate-500">GeoIP age</div><div className="font-mono mt-0.5">{systemStatus.geoip.age_seconds === null ? 'Unknown' : `${Math.floor(systemStatus.geoip.age_seconds / 86400)}d`}</div></div>
+            {systemStatus.warnings.length > 0 && (
+              <div className="col-span-full text-[11px] text-amber-600 dark:text-amber-400">
+                {systemStatus.warnings.join(' · ')}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">Loading storage status…</p>
+        )}
+      </section>
 
       {/* Notification Preferences & PWA Installation */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

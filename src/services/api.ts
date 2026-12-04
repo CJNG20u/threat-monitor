@@ -9,6 +9,7 @@ import type {
   PortAnalyticsItem,
   SecurityEvent,
   ServerEnrollment,
+  SystemStatus,
   SshAnalyticsData,
   TimeRangeFilter,
   TrafficSeriesPoint,
@@ -317,6 +318,11 @@ export class ThreatMonitorApi {
       );
     }
     return this.request<IpIntelligenceData>(`/api/ip/${encodeURIComponent(address)}`);
+  }
+
+  // Additional: storage / retention / GeoIP status
+  public async getSystemStatus(): Promise<SystemStatus> {
+    return this.request<SystemStatus>('/api/system/status');
   }
 
   // 13. GET /api/settings

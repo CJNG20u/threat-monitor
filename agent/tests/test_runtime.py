@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from xlab_agent.collectors import FileTail
+from xlab_agent.collectors import FileTail, build_sources, collect_once
 from xlab_agent.config import AgentConfig, CollectorsConfig
 from xlab_agent.queue import PersistentQueue
 from xlab_agent.state import StateStore
@@ -84,6 +84,46 @@ def test_file_tail_tracks_offsets_and_handles_rotation(tmp_path):
     third = tail.read(config, state)
     assert len(third) == 1
     assert third[0]["source_ip"] == "203.0.113.7"
+
+
+def test_collect_once_only_persists_state_after_queue_commit(tmp_path):
+    state_dir = tmp_path / "state"
+    log = tmp_path / "auth.log"
+    log.write_text(
+        "Dec  4 12:00:00 host sshd[1]: Failed password for root from 203.0.113.5 port 5000 ssh2\n",
+        encoding="utf-8",
+    )
+    config = AgentConfig(
+        server_url="https://monitor.test",
+        state_dir=str(state_dir),
+        read_from_beginning=True,
+        collectors=CollectorsConfig(
+            caddy_access_files=[], firewall_files=[], ssh_auth_files=[str(log)], fail2ban_log=""
+        ),
+    )
+    state = StateStore(str(state_dir))
+    events = collect_once(config, state, [FileTail(str(log), "ssh")])
+    assert len(events) == 1
+    assert not (state_dir / "state.json").exists()
+    state.save()
+    assert (state_dir / "state.json").exists()
+
+
+def test_quarantine_is_bounded(tmp_path):
+    queue = PersistentQueue(
+        str(tmp_path),
+        max_events=100,
+        max_bytes=1024 * 1024,
+        max_quarantine_events=50,
+        max_quarantine_bytes=1024 * 1024,
+    )
+    try:
+        queue.quarantine([event(f"q{i}") for i in range(60)], "test rejection")
+        stats = queue.stats()
+        assert stats["quarantine_events"] == 50
+        assert stats["rejected_total"] == 60
+    finally:
+        queue.close()
 
 
 def test_partial_line_is_buffered(tmp_path):

@@ -19,6 +19,8 @@ class WriteRequest:
     future: asyncio.Future
     accepted: int = 0
     duplicates: int = 0
+    accepted_ids: List[str] = field(default_factory=list)
+    duplicate_ids: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
 
 
@@ -79,9 +81,11 @@ class EventWriter:
             except asyncio.CancelledError:
                 raise
             try:
-                accepted_ids, duplicates = await self.db.insert_events(request.events)
+                accepted_ids, duplicate_ids = await self.db.insert_events(request.events)
                 request.accepted = len(accepted_ids)
-                request.duplicates = duplicates
+                request.duplicates = len(duplicate_ids)
+                request.accepted_ids = accepted_ids
+                request.duplicate_ids = duplicate_ids
                 if accepted_ids and self._on_written is not None:
                     accepted_set = set(accepted_ids)
                     broadcast_events = [
@@ -97,6 +101,8 @@ class EventWriter:
                             "accepted": request.accepted,
                             "duplicates": request.duplicates,
                             "rejected": 0,
+                            "accepted_ids": request.accepted_ids,
+                            "duplicate_ids": request.duplicate_ids,
                         }
                     )
             except Exception as exc:  # noqa: BLE001

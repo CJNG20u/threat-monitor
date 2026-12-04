@@ -5,61 +5,59 @@
 ```bash
 docker compose up -d --build
 docker compose ps
-curl -fsS http://127.0.0.1:${APP_PORT:-8080}/health
-docker compose logs -f backend
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:8000/ready
+docker compose logs -f app
 ```
 
-Container health checks cover the frontend static server and backend
-database/GeoIP status. The backend health endpoint is intentionally reachable
-only inside the Docker network/health check, not published publicly.
+`/health` is liveness. `/ready` verifies database availability, writer
+initialization and application startup. Missing GeoIP databases are reported as
+degraded functionality but do not block ingestion.
 
-## Environment changes
+## Configuration changes
 
-Edit `.env`, then:
+Edit `.env`/secret storage, then:
 
 ```bash
 docker compose up -d
 ```
 
-Frontend Nginx reads `APP_PORT`, `BACKEND_HOST`, `BACKEND_PORT` and
-`DASHBOARD_PROXY_SECRET` at container start. Backend settings read environment
-at start. Retention changes can also be saved from the Settings page (stored in
-SQLite and applied by the cleanup task).
+Startup intentionally fails if `DASHBOARD_PROXY_SECRET` is missing, a placeholder,
+too short or low-diversity; if trusted proxy addresses are broad or malformed; or
+if authentication is disabled in production. There is no fallback secret.
 
 ## Retention and storage
 
-Defaults:
+Defaults: 30 days, 4096 MB database limit, hourly cleanup in 5,000-row batches.
+Cleanup waits for the writer queue to be quiet. Deleting rows does not shrink the
+SQLite file; WAL checkpoints and a rare `VACUUM` (default at most once per day,
+low-ingestion only) reclaim space. Set `VACUUM_ENABLED=false` to disable full
+vacuum.
 
-- Event retention: 30 days (`RETENTION_DAYS`; UI choices 7/30/90/180).
-- SQLite storage bound: 4096 MB (`DATABASE_MAX_MB`).
-- Cleanup interval: 1 hour; batches of 5,000 rows.
-- Cleanup pauses while the ingestion writer queue is busy.
-
-When storage is over the bound, the oldest events are deleted in batches. Logs
-included in event summaries are already redacted. Backups contain security
-telemetry and must be protected.
-
-## Database persistence and restart test
-
-The named volume `xlab-db` holds `/data/db/threat-monitor.db` plus WAL files.
-Restarting containers does not delete data:
-
-```bash
-docker compose restart
-curl -fsS -H 'X-Xlab-User: operator' http://127.0.0.1:${APP_PORT:-8080}/api/servers
-```
-
-The backend applies migrations automatically on startup.
+Dashboard-authenticated `GET /api/system/status` returns database size, event
+count, oldest/latest event, retention days, storage limit, available storage, last
+cleanup and warnings. `/ready` reports GeoIP status/age.
 
 ## Backup
 
 ```bash
-./scripts/backup.sh
+BACKUP_RETENTION_DAYS=30 ./scripts/backup.sh
 ```
 
-This uses SQLite's online backup API inside the backend, copies the result to
-`backups/` and removes the temporary file. For maximum consistency, run during
-low ingestion or stop the backend briefly; WAL allows online backup safely.
+The script uses the SQLite online backup API inside the app container, copies the
+result to `backups/`, runs `PRAGMA integrity_check`, and prunes old backups.
+Backups contain security telemetry and hashed credentials; encrypt them.
+Optional daily schedule:
+
+```cron
+30 4 * * * cd /opt/threat-monitor && BACKUP_RETENTION_DAYS=30 ./scripts/backup.sh >>/var/log/xlab-backup.log 2>&1
+```
+
+Back up separately:
+
+- `.env` or your Docker secret source.
+- `./geoip` or re-download databases.
+- External Caddy configuration, certificates and mTLS trust pool.
 
 ## Restore
 
@@ -67,8 +65,9 @@ low ingestion or stop the backend briefly; WAL allows online backup safely.
 ./scripts/restore.sh backups/threat-monitor-YYYYMMDDTHHMMSSZ.db
 ```
 
-The script stops the backend, removes stale WAL/SHM files, copies the backup,
-and starts the backend again. Verify health and a dashboard read afterwards.
+The script validates the backup before stopping the app, saves a pre-restore
+copy, removes stale WAL/SHM files, restores the database and starts the app.
+Verify `/ready` and a dashboard read afterwards.
 
 ## Upgrade
 
@@ -77,36 +76,40 @@ git pull --ff-only
 docker compose build
 docker compose up -d
 docker compose ps
+curl -fsS http://127.0.0.1:8000/ready
 ```
 
-- The DB volume is untouched.
-- Migrations are forward-only; take a backup before major upgrades.
-- Agent binaries can be upgraded by re-running `agent/install.sh`; config and
-  queued telemetry are preserved.
-- GeoIP databases are mounted read-only from `./geoip`; update them with
-  `scripts/update-geoip.sh` and restart the backend.
+Migrations are forward-only and run automatically. Take a backup before major
+upgrades. The `xlab-db` volume persists across upgrades.
 
 ## GeoIP updates
 
 ```bash
 export MAXMIND_LICENSE_KEY='...'
 ./scripts/update-geoip.sh ./geoip
-docker compose restart backend
 ```
 
-The backend reports `geoip.available` and per-database status in `/health`.
-Missing databases do not stop ingestion.
+The script validates archives, replaces `.mmdb` files atomically and writes
+`.last-update`. The running app reloads changed files automatically
+(`GEOIP_RELOAD_SECONDS`, default 300). No restart is normally required.
 
-## Log rotation
+Optional cron:
 
-SQLite WAL is checkpointed after retention deletes. Docker log rotation is
-configured in compose (`max-size: 10m`, `max-file: 3`). Caddy and system logs are
-rotated by the host; the agent handles inode changes and journald cursors.
+```cron
+15 3 * * * cd /opt/threat-monitor && MAXMIND_LICENSE_KEY="$(cat /etc/xlab/maxmind.key)" ./scripts/update-geoip.sh ./geoip >>/var/log/xlab-geoip.log 2>&1
+```
+
+## Log rotation and persistence
+
+SQLite WAL is checkpointed during maintenance. Docker logs rotate at 10 MB × 3.
+Caddy/system logs rotate on the host; the agent handles inode changes, truncation,
+partial lines and journald cursor expiration. State is persisted atomically with
+mode 0600.
 
 ## Resource usage
 
-Target central resources: 2 vCPU, 2 GB RAM, 16 GB disk. Target agent host: 1
-vCPU, 1 GB RAM.
+Target central resources: 2 vCPU, 2 GB RAM, 16 GB storage. Target agent: 1 vCPU,
+1 GB RAM.
 
 Measure:
 
@@ -117,37 +120,37 @@ sudo -u xlab-agent /opt/xlab-agent/venv/bin/python -m xlab_agent status \
   --config /etc/xlab-agent/config.yaml
 ```
 
-In this repository's verification environment (host Docker, no live remote log
-volume):
+Measured during local verification:
 
-- Backend idle: roughly 35–90 MB RSS, low single-digit CPU.
-- Frontend Nginx: roughly 5–15 MB RSS.
-- Agent idle: roughly 30 MB RSS, about 1% CPU at a 1 s test polling interval
-  (default 2 s is lower) with no backlog.
-- SQLite remains small; WAL files checkpoint during retention/maintenance.
+- Single app container idle: ~35–90 MB RSS, low single-digit CPU.
+- Agent idle: ~30 MB RSS at a 1 s test polling interval; default 2 s is lower.
+- 20,000-event bounded queue/quarantine tested locally; no unbounded growth.
+- Sustained throughput numbers depend on log volume and host; use `docker stats`
+  and agent delivery-failure/queue-depth health fields for real measurements.
 
-These are observations, not guarantees. High Caddy request rates, many
-dimensions in analytics, and long retention increase CPU/disk use.
+These are observations, not guarantees.
 
-## Troubleshooting matrix
+## Troubleshooting
 
 | Problem | Checks |
 | --- | --- |
-| Backend unhealthy | `docker compose logs backend`; verify `/data/db` volume permissions; check migration errors. |
-| Frontend 502 on `/api` | Backend health; Docker DNS; `BACKEND_HOST=backend`, port 8000. |
-| 401/403 on dashboard API | Caddy identity header, proxy secret, trusted CIDRs, frontend binding. |
-| 401 agent enrollment | Token expired/reused; create a new enrollment token. |
-| Agent heartbeat but no events | Collector paths/permissions, journald membership, log format. |
-| Queue never drains | Central URL/TLS, agent credential revocation, backend 4xx details in agent logs. |
-| WebSocket 403 | Origin/Host mismatch through proxy; ensure `Host $http_host` (compose template) and Caddy preserves Host. |
-| PWA stale assets | Service worker caches hashed assets only; hard refresh/clear site data after an upgrade. |
-| Database grows unexpectedly | Lower retention, reduce `DATABASE_MAX_MB`, check event volume and duplicate ingestion. |
+| App fails at startup | Missing/weak secret, broad `TRUSTED_PROXY_ADDRESSES`, malformed `AGENT_ALLOWED_ADDRESSES`, DB permissions. |
+| 403 dashboard | Actual peer not in trusted `/32` list, wrong/missing Caddy proxy secret. |
+| 401 dashboard | Caddy did not supply a non-empty client-subject identity header. |
+| WebSocket rejected | Origin/Host mismatch; Caddy identity/secret not injected. |
+| Agent 403 | Source is not in `AGENT_ALLOWED_ADDRESSES`; do not proxy agents via Caddy. |
+| Agent 401 | Token expired/used or credential revoked. |
+| No collector events | Missing file/ACL, inactive journald unit, missing permissions; inspect agent health on the VPS card. |
+| Queue grows | Missing/incorrect central URL, TLS validation failure, revoked credential. |
+| GeoIP unknown | Missing `.mmdb`, corrupt file or private/reserved IP. |
+| Database growth | Lower retention; inspect `/api/system/status`; vacuum is optional and slow. |
 
 ## Security operations
 
-- Rotate `DASHBOARD_PROXY_SECRET` and restart frontend/backend.
-- Rotate agent credentials per server from the VPS card (key icon); re-enroll
-  the agent with the new one-time token.
-- Revoke a suspected agent credential (shield-off icon). Events are retained.
-- Keep the backend unpublished and the frontend bound to loopback/WireGuard.
-- Review Caddy's mTLS trust pool and header injection after Caddy changes.
+- Rotate `DASHBOARD_PROXY_SECRET` in Caddy and app together.
+- Rotate agent credentials from the VPS card (key icon); re-enroll the agent.
+- Revoke suspected agent credentials (shield-off icon); events remain.
+- Keep the dashboard listener private and firewall it to Caddy only.
+- Keep the agent listener private and firewall it to monitored VPS/WireGuard peers.
+- Never route `/api/agent/*` through public Caddy.
+- Review Caddy mTLS trust and header-overwrite rules whenever Caddy changes.

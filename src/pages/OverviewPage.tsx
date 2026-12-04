@@ -190,6 +190,21 @@ export default function OverviewPage() {
         ))}
       </section>
 
+      {/* Observed telemetry is distinct from unavailable / zero telemetry */}
+      {data.telemetry && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="font-medium text-slate-600 dark:text-slate-300">Observed telemetry:</span>
+          {(['Caddy', 'Linux firewall', 'SSH', 'Fail2Ban', 'mTLS'] as const).map((source) => {
+            const count = data.telemetry?.[source] || 0;
+            return (
+              <span key={source} className={count === 0 ? 'text-amber-600 dark:text-amber-400' : ''}>
+                {source} {count === 0 ? 'not observed' : `${formatCompactNumber(count)} events`}
+              </span>
+            );
+          })}
+        </div>
+      )}
+
       {/* Centerpiece: Real-Time Interactive Global Threat Map */}
       <section aria-label="Global threat map">
         <GlobalThreatMap countryStats={data.topCountries} />
