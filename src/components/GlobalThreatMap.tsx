@@ -106,6 +106,14 @@ function lerpHex(hexA: string, hexB: string, t: number): string {
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
+function hasRenderableGeo(event: SecurityEvent): boolean {
+  const geo = event.geo;
+  if (!geo || geo.hasLocation === false) return false;
+  if (!geo.countryCode || geo.countryCode === 'XX') return false;
+  if (!Number.isFinite(geo.latitude) || !Number.isFinite(geo.longitude)) return false;
+  return geo.latitude !== 0 || geo.longitude !== 0;
+}
+
 export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
   countryStats,
   heightClass = 'h-[520px] lg:h-[600px] xl:h-[640px]',
@@ -263,6 +271,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
     const dedup = new Map<string, SecurityEvent>();
     for (const ev of liveEvents) {
       if (selectedServerId !== 'all' && ev.vpsId !== selectedServerId) continue;
+      if (!hasRenderableGeo(ev)) continue;
       if (!dedup.has(ev.sourceIp)) {
         dedup.set(ev.sourceIp, ev);
       }
@@ -281,7 +290,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
     const latest = liveEvents[0];
     if (!lastSeenEventIdRef.current) {
       const seedSlice = liveEvents
-        .filter((e) => selectedServerId === 'all' || e.vpsId === selectedServerId)
+        .filter((e) => (selectedServerId === 'all' || e.vpsId === selectedServerId) && hasRenderableGeo(e))
         .slice(0, 14);
       const now = performance.now();
       arcsRef.current = seedSlice.map((ev, i) => ({
@@ -302,7 +311,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
     const newItems: SecurityEvent[] = [];
     for (const ev of liveEvents) {
       if (ev.id === lastSeenEventIdRef.current) break;
-      if (selectedServerId === 'all' || ev.vpsId === selectedServerId) {
+      if ((selectedServerId === 'all' || ev.vpsId === selectedServerId) && hasRenderableGeo(ev)) {
         newItems.push(ev);
       }
       if (newItems.length >= 8) break;

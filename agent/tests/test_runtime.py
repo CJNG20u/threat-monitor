@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from xlab_agent.collectors import FileTail
+from xlab_agent.config import AgentConfig, CollectorsConfig
+from xlab_agent.queue import PersistentQueue
+from xlab_agent.state import StateStore
+
+
+def event(event_id: str):
+    return {"event_id": event_id, "timestamp": "2026-12-04T12:00:00Z", "source": "SSH"}
+
+
+def test_persistent_queue_dedupes_and_bounds(tmp_path):
+    queue = PersistentQueue(str(tmp_path), max_events=100, max_bytes=2 * 1024 * 1024)
+    try:
+        stored, duplicates, dropped = queue.enqueue([event(f"e{i}") for i in range(105)])
+        assert stored == 100
+        assert dropped == 5
+        stats = queue.stats()
+        assert stats["events"] == 100
+        stored, duplicates, dropped = queue.enqueue([event("e104")])
+        assert stored == 0
+        assert duplicates == 1
+        batch = queue.peek(10)
+        assert len(batch) == 10
+        queue.ack([item["event_id"] for item in batch])
+        assert queue.stats()["events"] == 90
+    finally:
+        queue.close()
+
+
+def test_state_store_persists_offsets(tmp_path):
+    store = StateStore(str(tmp_path))
+    store.set_file("/var/log/test.log", {"inode": 42, "offset": 100, "partial": ""})
+    store.set_cursor("ssh.service:ssh", "cursor-1")
+    store.increment("events_collected", 3)
+    store.save()
+    reopened = StateStore(str(tmp_path))
+    assert reopened.get_file("/var/log/test.log")["offset"] == 100
+    assert reopened.get_cursor("ssh.service:ssh") == "cursor-1"
+
+
+def test_file_tail_tracks_offsets_and_handles_rotation(tmp_path):
+    state_dir = tmp_path / "state"
+    log = tmp_path / "auth.log"
+    log.write_text(
+        "Dec  4 12:00:00 host sshd[1]: Failed password for root from 203.0.113.5 port 5000 ssh2\n",
+        encoding="utf-8",
+    )
+    config = AgentConfig(
+        server_url="https://monitor.test",
+        state_dir=str(state_dir),
+        read_from_beginning=True,
+        collectors=CollectorsConfig(
+            caddy_access_files=[],
+            firewall_files=[],
+            ssh_auth_files=[str(log)],
+            fail2ban_log="",
+        ),
+    )
+    state = StateStore(str(state_dir))
+    tail = FileTail(str(log), "ssh")
+    first = tail.read(config, state)
+    assert len(first) == 1
+    assert first[0]["source_ip"] == "203.0.113.5"
+    state.save()
+    assert tail.read(config, state) == []
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(
+            "Dec  4 12:00:01 host sshd[1]: Accepted publickey for deploy from 198.51.100.6 port 6000 ssh2\n"
+        )
+    second = tail.read(config, state)
+    assert len(second) == 1
+    assert second[0]["classification"] == "Successful authentication"
+    # Rotation: rename old and create a new file. The tail reads the new inode.
+    os.replace(log, tmp_path / "auth.log.1")
+    log.write_text(
+        "Dec  4 12:00:02 host sshd[2]: Failed password for admin from 203.0.113.7 port 7000 ssh2\n",
+        encoding="utf-8",
+    )
+    third = tail.read(config, state)
+    assert len(third) == 1
+    assert third[0]["source_ip"] == "203.0.113.7"
+
+
+def test_partial_line_is_buffered(tmp_path):
+    state_dir = tmp_path / "state"
+    log = tmp_path / "auth.log"
+    log.write_text("Dec  4 12:00:00 host sshd[1]: Failed password for root from 203.0.113.5 po", encoding="utf-8")
+    config = AgentConfig(
+        server_url="https://monitor.test",
+        state_dir=str(state_dir),
+        read_from_beginning=True,
+        collectors=CollectorsConfig(
+            caddy_access_files=[], firewall_files=[], ssh_auth_files=[], fail2ban_log=""
+        ),
+    )
+    state = StateStore(str(state_dir))
+    tail = FileTail(str(log), "ssh")
+    assert tail.read(config, state) == []
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write("rt 5000 ssh2\n")
+    events = tail.read(config, state)
+    assert len(events) == 1
+    assert events[0]["source_ip"] == "203.0.113.5"

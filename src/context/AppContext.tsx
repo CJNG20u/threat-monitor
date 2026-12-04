@@ -73,7 +73,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const api = apiRef.current;
 
   const [currentPage, setCurrentPage] = useState<NavigationPage>('overview');
-  const [inspectedIp, setInspectedIp] = useState<string>('185.220.101.47');
+  const [inspectedIp, setInspectedIp] = useState<string>('');
   const [selectedServerId, setSelectedServerId] = useState<string>('all');
   const [timeRange, setTimeRange] = useState<TimeRangeFilter>({ preset: '24h' });
 
@@ -142,6 +142,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const initialEvents = await api.getEvents('all', { preset: '24h' }, 200);
       setLiveEvents(initialEvents);
       setTotalStreamEvents(initialEvents.length);
+      setInspectedIp((current) => current || initialEvents[0]?.sourceIp || '');
     } catch (err) {
       setServers([]);
       setLiveEvents([]);
@@ -154,6 +155,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     void refreshServers();
   }, [refreshServers, settings.demoMode, settings.apiBaseUrl]);
+
+  // Switching between production and demonstration mode must clear stale state.
+  useEffect(() => {
+    streamRef.current?.dispose();
+    streamRef.current = null;
+    setLiveEvents([]);
+    setTotalStreamEvents(0);
+    setSelectedEvent(null);
+  }, [settings.demoMode, settings.apiBaseUrl, settings.wsBaseUrl]);
 
   // Live WebSocket / Demo Stream lifecycle
   useEffect(() => {
@@ -277,7 +287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       connectionDetail,
       selectedEvent,
       setSelectedEvent,
-      appVersion: 'v1.4.0',
+      appVersion: `v${__APP_VERSION__}`,
     }),
     [
       api,

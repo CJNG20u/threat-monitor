@@ -28,11 +28,17 @@ export type EventClassification =
   | 'Possible port scan'
   | 'Rate limit exceeded'
   | 'Allowed connection'
-  | 'Successful authentication';
+  | 'Successful authentication'
+  | 'Fail2Ban ban'
+  | 'Fail2Ban unban'
+  | 'TLS handshake failure'
+  | 'HTTP authentication failure'
+  | 'HTTP request denied'
+  | 'Unknown activity';
 
 export type EventAction = 'blocked' | 'suspicious' | 'allowed' | 'info';
 
-export type ProtocolType = 'TCP' | 'UDP' | 'HTTPS' | 'HTTP' | 'SSH' | 'TLS';
+export type ProtocolType = 'TCP' | 'UDP' | 'HTTPS' | 'HTTP' | 'SSH' | 'TLS' | 'ICMP' | 'ICMPv6';
 
 export interface GeoLocation {
   countryCode: string;     // ISO 3166-1 alpha-2 (e.g., "DE")
@@ -42,6 +48,8 @@ export interface GeoLocation {
   latitude: number;
   longitude: number;
   isApproximate: true;
+  /** False when GeoIP is unavailable or the address is private/reserved. */
+  hasLocation?: boolean;
 }
 
 export interface NetworkIdentity {
@@ -80,6 +88,7 @@ export interface SecurityEvent {
   username?: string;
   authMethod?: 'publickey' | 'password' | 'keyboard-interactive' | 'mtls-cert';
   firewallEngine?: 'ufw' | 'nftables' | 'iptables' | 'netfilter';
+  networkInterface?: string;
   ruleId?: string;
   userAgent?: string;
   rawLogSummary: string;
@@ -328,6 +337,14 @@ export interface IpIntelligenceData {
   };
 }
 
+export interface ServerEnrollment {
+  token: string;
+  tokenPrefix: string;
+  expiresAt: string;
+  serverId: string;
+  installCommand?: string;
+}
+
 export interface VpsServer {
   id: string;
   name: string;
@@ -351,12 +368,14 @@ export interface VpsServer {
   services: {
     caddy: 'active' | 'degraded' | 'inactive';
     firewall: 'active' | 'inactive';
-    firewallBackend: 'ufw' | 'nftables' | 'iptables';
+    firewallBackend: 'ufw' | 'nftables' | 'iptables' | 'netfilter';
     sshMonitor: 'active' | 'inactive';
     mtlsEnabled: boolean;
   };
   os: string;
   kernel: string;
+  /** Present only in the response that creates a server or rotates a credential. */
+  enrollment?: ServerEnrollment;
 }
 
 export interface NewServerPayload {

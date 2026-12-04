@@ -1,0 +1,92 @@
+# xLab Threat Monitor — read-only agent configuration
+# Install path: /etc/xlab-agent/config.yaml
+# Permissions: root:xlab-agent 0640
+
+# Central dashboard origin (same origin as the FastAPI backend).
+# HTTPS is mandatory unless the host is a loopback/private WireGuard address
+# and allow_insecure_http is explicitly enabled.
+server_url: "https://monitor.example.com"
+
+# Assigned by the dashboard when the server is enrolled. Informational only;
+# the backend validates the bearer credential against this server identity.
+server_id: ""
+
+# Agent bearer credential. Written by `xlab-agent enroll` with mode 0600.
+# Never place the credential itself in this YAML file.
+token_file: "/etc/xlab-agent/agent.token"
+
+# Persistent offsets, journald cursors and the bounded offline queue.
+state_dir: "/var/lib/xlab-agent"
+
+# Lightweight polling / batching / resource controls.
+poll_interval_seconds: 2
+batch_size: 100
+batch_interval_seconds: 5
+heartbeat_interval_seconds: 30
+request_timeout_seconds: 20
+queue_max_events: 10000
+queue_max_bytes: 52428800
+max_events_per_cycle: 500
+max_line_bytes: 65536
+
+# Send existing file contents on first start (false = only new lines).
+read_from_beginning: false
+
+# Optional private CA for a WireGuard-internal HTTPS reverse proxy.
+tls_ca_file: ""
+# Optional client certificate if the central Caddy requires mTLS for agents.
+tls_client_cert_file: ""
+tls_client_key_file: ""
+allow_insecure_http: false
+
+# Only trust X-Forwarded-For when the direct peer is one of these proxies.
+trusted_proxies:
+  - "127.0.0.1/32"
+  - "::1/128"
+
+collectors:
+  # Caddy JSON access logs (recommended primary telemetry).
+  caddy_access_files:
+    - "/var/log/caddy/access.json"
+  # Caddy runtime JSON logs written to a file (optional).
+  caddy_runtime_files: []
+
+  # Linux firewall logs. UFW logs to /var/log/ufw.log by default.
+  # For nftables/iptables kernel logs, prefer journald firewall_units: ["kernel"].
+  firewall_files:
+    - "/var/log/ufw.log"
+  firewall_engine: "auto"   # auto | ufw | nftables | iptables | netfilter
+
+  # SSH authentication logs.
+  ssh_auth_files:
+    - "/var/log/auth.log"
+
+  # Optional. Leave empty to disable Fail2Ban monitoring.
+  fail2ban_log: "/var/log/fail2ban.log"
+
+  journald:
+    enabled: true
+    caddy_units:
+      - "caddy.service"
+    ssh_units:
+      - "ssh.service"
+      - "sshd.service"
+    firewall_units: []       # e.g. ["kernel"] for nftables/iptables kernel logs
+    fail2ban_units:
+      - "fail2ban.service"
+    lookback_seconds: 300
+    max_messages_per_cycle: 200
+
+resource_limits:
+  # Soft limits: the agent slows collection above the CPU target and pauses
+  # collection if its own RSS exceeds the memory target.
+  max_cpu_percent: 10.0
+  max_memory_mb: 128
+
+# Detection thresholds are applied by the central backend so policy stays in
+# one place. These values document the expected defaults.
+detection:
+  port_scan_distinct_ports: 15
+  port_scan_window_seconds: 600
+  ssh_bruteforce_threshold: 8
+  ssh_bruteforce_window_seconds: 900

@@ -12,7 +12,6 @@ import {
 import { BackendErrorPanel } from '../components/BackendErrorPanel';
 import { IpLocationMap } from '../components/IpLocationMap';
 import { useApp } from '../context/AppContext';
-import { SOURCE_PROFILES } from '../services/mockEngine';
 import type { IpIntelligenceData } from '../types/security';
 import {
   actionColorClass,
@@ -26,11 +25,23 @@ import {
 } from '../utils/format';
 
 export default function IpIntelligencePage() {
-  const { api, inspectedIp, setInspectedIp, settings, setSelectedEvent } = useApp();
+  const { api, inspectedIp, setInspectedIp, settings, setSelectedEvent, liveEvents } = useApp();
   const [inputIp, setInputIp] = useState(inspectedIp);
   const [data, setData] = useState<IpIntelligenceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const observedIps = React.useMemo(() => {
+    const seen = new Set<string>();
+    const result: { ip: string; countryCode: string }[] = [];
+    for (const event of liveEvents) {
+      if (!event.sourceIp || seen.has(event.sourceIp)) continue;
+      seen.add(event.sourceIp);
+      result.push({ ip: event.sourceIp, countryCode: event.geo?.countryCode || '' });
+      if (result.length >= 6) break;
+    }
+    return result;
+  }, [liveEvents]);
 
   useEffect(() => {
     setInputIp(inspectedIp);
@@ -38,6 +49,12 @@ export default function IpIntelligencePage() {
 
   const loadIp = useCallback(
     async (address: string) => {
+      if (!address.trim()) {
+        setData(null);
+        setLoading(false);
+        setError(null);
+        return;
+      }
       setLoading(true);
       setError(null);
       try {
@@ -67,6 +84,7 @@ export default function IpIntelligencePage() {
   if (error) return <BackendErrorPanel message={error} onRetry={() => void loadIp(inspectedIp)} />;
 
   const p = settings.privacyMode;
+  const hasTarget = Boolean(inspectedIp.trim());
 
   return (
     <div className="space-y-5">
@@ -104,24 +122,32 @@ export default function IpIntelligencePage() {
         {/* Observed IPs Quick Selector */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-slate-500 mr-1">Observed IPs:</span>
-          {SOURCE_PROFILES.slice(0, 6).map((prof) => (
-            <button
-              key={prof.ip}
-              type="button"
-              onClick={() => setInspectedIp(prof.ip)}
-              className={`px-2.5 py-1 rounded-md font-mono transition-colors cursor-pointer ${
-                inspectedIp === prof.ip
-                  ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                  : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              {countryCodeToFlag(prof.countryCode)} {maskIp(prof.ip, p)}
-            </button>
-          ))}
+          {observedIps.length === 0 ? (
+            <span className="text-slate-500">No IPs observed in the current telemetry window</span>
+          ) : (
+            observedIps.map((observed) => (
+              <button
+                key={observed.ip}
+                type="button"
+                onClick={() => setInspectedIp(observed.ip)}
+                className={`px-2.5 py-1 rounded-md font-mono transition-colors cursor-pointer ${
+                  inspectedIp === observed.ip
+                    ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                    : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {countryCodeToFlag(observed.countryCode)} {maskIp(observed.ip, p)}
+              </button>
+            ))
+          )}
         </div>
       </div>
 
-      {loading || !data ? (
+      {!hasTarget ? (
+        <div className="soc-panel rounded-xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+          Select an observed source IP above or enter an address to inspect real telemetry.
+        </div>
+      ) : loading || !data ? (
         <div className="soc-panel rounded-xl h-96 animate-pulse" />
       ) : (
         <>
@@ -255,6 +281,7 @@ export default function IpIntelligencePage() {
                 longitude={data.geo.longitude}
                 label={`${data.geo.city}, ${data.geo.countryName}`}
                 privacyMode={p}
+                available={data.geo.hasLocation !== false && data.geo.countryCode !== 'XX'}
               />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                 <span>Provider: {settings.geoIpProvider}</span>

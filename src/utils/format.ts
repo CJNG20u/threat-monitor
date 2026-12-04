@@ -89,6 +89,7 @@ export function formatTimestamp(iso: string, timezone?: string, includeDate = fa
 }
 
 export function formatRelativeTime(iso: string): string {
+  if (!iso || Number.isNaN(new Date(iso).getTime())) return 'Never';
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (diffSec < 5) return 'Just now';
   if (diffSec < 60) return `${diffSec}s ago`;
@@ -186,9 +187,20 @@ export function exportEventsToJson(events: SecurityEvent[], privacyMode: boolean
   const payload = events.map((ev) => ({
     ...ev,
     sourceIp: maskIp(ev.sourceIp, privacyMode),
+    rawLogSummary: privacyMode
+      ? ev.rawLogSummary.replace(ev.sourceIp, maskIp(ev.sourceIp, true))
+      : ev.rawLogSummary,
     geo: {
       ...ev.geo,
       city: privacyMode ? 'Masked' : ev.geo.city,
+      latitude: privacyMode ? 0 : ev.geo.latitude,
+      longitude: privacyMode ? 0 : ev.geo.longitude,
+    },
+    vpsLocation: {
+      ...ev.vpsLocation,
+      city: privacyMode ? 'Masked' : ev.vpsLocation.city,
+      latitude: privacyMode ? 0 : ev.vpsLocation.latitude,
+      longitude: privacyMode ? 0 : ev.vpsLocation.longitude,
     },
     domain: ev.domain ? maskDomain(ev.domain, privacyMode) : undefined,
   }));

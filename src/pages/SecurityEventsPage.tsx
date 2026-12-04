@@ -33,6 +33,12 @@ const CLASSIFICATIONS: EventClassification[] = [
   'Rate limit exceeded',
   'Allowed connection',
   'Successful authentication',
+  'Fail2Ban ban',
+  'Fail2Ban unban',
+  'TLS handshake failure',
+  'HTTP authentication failure',
+  'HTTP request denied',
+  'Unknown activity',
 ];
 
 type SortField = 'timestamp' | 'sourceIp' | 'destinationPort' | 'vpsName' | 'action';

@@ -1,0 +1,7 @@
+# Pinned for reproducible production builds and tested API compatibility.
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+aiosqlite==0.22.1
+pydantic==2.14.4
+geoip2==5.4.0
+pycountry==24.6.1

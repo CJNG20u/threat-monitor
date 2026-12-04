@@ -1,4 +1,30 @@
 import type { ConnectionState, SecurityEvent, VpsServer } from '../types/security';
+
+const MAX_BUFFERED_EVENTS = 500;
+const MAX_EVENTS_PER_MESSAGE = 200;
+const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+
+function isSecurityEvent(value: unknown): value is SecurityEvent {
+  if (!value || typeof value !== 'object') return false;
+  const event = value as Partial<SecurityEvent>;
+  return (
+    typeof event.id === 'string' &&
+    typeof event.timestamp === 'string' &&
+    !Number.isNaN(new Date(event.timestamp).getTime()) &&
+    typeof event.sourceIp === 'string' &&
+    event.sourceIp.length > 0 &&
+    typeof event.vpsId === 'string' &&
+    typeof event.vpsName === 'string' &&
+    typeof event.classification === 'string' &&
+    typeof event.source === 'string' &&
+    (event.action === 'blocked' || event.action === 'suspicious' || event.action === 'allowed' || event.action === 'info') &&
+    !!event.geo &&
+    typeof event.geo === 'object' &&
+    typeof event.geo.latitude === 'number' &&
+    typeof event.geo.longitude === 'number' &&
+    typeof event.geo.countryCode === 'string'
+  );
+}
 import { generateLiveSecurityEvent } from './mockEngine';
 
 export interface EventStreamOptions {
@@ -22,6 +48,7 @@ export class EventStreamClient {
   private demoTimer: ReturnType<typeof setInterval> | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private buffer: SecurityEvent[] = [];
+  private dropped = 0;
   private attempt = 0;
   private disposed = false;
   private paused = false;
@@ -78,6 +105,18 @@ export class EventStreamClient {
     this.buffer = [];
   }
 
+  private enqueue(events: SecurityEvent[]): void {
+    if (events.length === 0) return;
+    const valid = events.filter(isSecurityEvent).slice(0, MAX_EVENTS_PER_MESSAGE);
+    if (valid.length === 0) return;
+    this.buffer.push(...valid);
+    if (this.buffer.length > MAX_BUFFERED_EVENTS) {
+      const overflow = this.buffer.length - MAX_BUFFERED_EVENTS;
+      this.buffer.splice(0, overflow);
+      this.dropped += overflow;
+    }
+  }
+
   private startFlushLoop(): void {
     const interval = this.options.batchIntervalMs ?? 900;
     this.flushTimer = setInterval(() => {
@@ -94,9 +133,10 @@ export class EventStreamClient {
       const servers = this.options.getServers();
       if (servers.length === 0) return;
       const burst = Math.random() < 0.25 ? 2 : 1;
-      for (let i = 0; i < burst; i++) {
-        this.buffer.push(generateLiveSecurityEvent(servers, this.options.selectedServerId));
-      }
+      const generated = Array.from({ length: burst }, () =>
+        generateLiveSecurityEvent(servers, this.options.selectedServerId)
+      );
+      this.enqueue(generated);
     }, 1150);
   }
 
@@ -127,15 +167,17 @@ export class EventStreamClient {
 
       socket.onmessage = (msg) => {
         if (this.paused || this.disposed) return;
+        if (typeof msg.data !== 'string' || msg.data.length > MAX_MESSAGE_BYTES) return;
         try {
-          const parsed = JSON.parse(msg.data as string);
+          const parsed: unknown = JSON.parse(msg.data);
           if (Array.isArray(parsed)) {
-            this.buffer.push(...(parsed as SecurityEvent[]));
+            this.enqueue(parsed as SecurityEvent[]);
           } else if (parsed && typeof parsed === 'object' && 'id' in parsed) {
-            this.buffer.push(parsed as SecurityEvent);
+            this.enqueue([parsed as SecurityEvent]);
           }
+          // Heartbeat/status objects are intentionally ignored.
         } catch {
-          // Ignore malformed payloads
+          // Ignore malformed payloads; never render untrusted JSON directly.
         }
       };
 

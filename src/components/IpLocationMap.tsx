@@ -7,6 +7,7 @@ interface IpLocationMapProps {
   longitude: number;
   label: string;
   privacyMode: boolean;
+  available?: boolean;
 }
 
 export const IpLocationMap: React.FC<IpLocationMapProps> = ({
@@ -14,6 +15,7 @@ export const IpLocationMap: React.FC<IpLocationMapProps> = ({
   longitude,
   label,
   privacyMode,
+  available = true,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 480, height: 256 });
@@ -75,7 +77,7 @@ export const IpLocationMap: React.FC<IpLocationMapProps> = ({
         <path d={landD} fill="#1B3054" stroke="#36547D" strokeWidth={0.7} />
         <path d={bordersD} fill="none" stroke="#36547D" strokeWidth={0.75} />
 
-        {targetPoint && (
+        {available && targetPoint && (
           <g transform={`translate(${targetPoint[0]}, ${targetPoint[1]})`}>
             <circle
               r={privacyMode ? 24 : 15}
@@ -90,7 +92,9 @@ export const IpLocationMap: React.FC<IpLocationMapProps> = ({
       </svg>
 
       <div className="absolute bottom-2.5 left-2.5 bg-[#080F20]/92 border border-[#36547D]/70 rounded-md px-2.5 py-1 text-[11px] text-slate-200">
-        {privacyMode
+        {!available
+          ? 'Location unavailable (GeoIP database absent or private/reserved IP)'
+          : privacyMode
           ? 'Approximate region (Privacy Mode active)'
           : `${label} · Approximate GeoIP estimate`}
       </div>

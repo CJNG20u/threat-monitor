@@ -1,0 +1,367 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.retention import RetentionManager
+
+from .conftest import DASHBOARD_TOKEN, create_server, enroll, event_payload, ingest
+
+
+@pytest.mark.asyncio
+async def test_health_open(client):
+    response = await client.get("/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["database"] is True
+
+
+@pytest.mark.asyncio
+async def test_dashboard_auth_fails_closed(app):
+    from httpx import ASGITransport, AsyncClient
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as anon:
+        assert (await anon.get("/api/overview")).status_code == 401
+        assert (await anon.get("/api/servers")).status_code == 401
+        assert (await anon.get("/api/servers", headers={"Authorization": "Bearer wrong"})).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_server_creation_and_one_time_enrollment(client, app):
+    server = await create_server(client)
+    assert server["name"] == "edge-01"
+    assert server["agentStatus"] == "disconnected"
+    token = server["enrollment"]["token"]
+    assert token.startswith("xlab_enroll_")
+    assert server["enrollment"]["installCommand"]
+    # The plaintext token is never persisted, only its SHA-256 digest.
+    row = await app.state.db.fetchone("SELECT token_hash, token_prefix FROM agent_credentials LIMIT 1")
+    assert row["token_hash"] != token
+    enrolled = await enroll(client, server)
+    assert enrolled["server_id"] == server["id"]
+    assert enrolled["agent_token"].startswith("xlab_agent_")
+    # One-time token cannot be replayed.
+    replay = await client.post(
+        "/api/agent/enroll", json={"enrollment_token": token, "agent_version": "1.0.0"}
+    )
+    assert replay.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_credential_isolation_and_revocation(client, app):
+    server = await create_server(client)
+    enrolled = await enroll(client, server)
+    agent_token = enrolled["agent_token"]
+    # Agent credential cannot read dashboard analytics.
+    response = await client.get(
+        "/api/overview", headers={"Authorization": f"Bearer {agent_token}"}
+    )
+    assert response.status_code == 401
+    # Revoking the credential stops ingestion immediately.
+    revoked = await client.post(f"/api/servers/{server['id']}/revoke-credential")
+    assert revoked.status_code == 200
+    result = await ingest(client, agent_token, [event_payload()])
+    assert result["status"] == 401
+
+
+@pytest.mark.asyncio
+async def test_event_ingestion_dedupe_and_redaction(client, app):
+    server = await create_server(client)
+    enrolled = await enroll(client, server)
+    agent_token = enrolled["agent_token"]
+    secret_event = event_payload(
+        raw_log_summary=(
+            "Authorization: Bearer supersecret Cookie: session=abcdef "
+            "password=hunter2 api_key=verysecret"
+        )
+    )
+    first = await ingest(client, agent_token, [secret_event])
+    assert first["status"] == 200
+    assert first["json"]["accepted"] == 1
+    second = await ingest(client, agent_token, [secret_event])
+    assert second["json"]["accepted"] == 0
+    assert second["json"]["duplicates"] == 1
+    events = (await client.get("/api/events?range=24h")).json()
+    assert len(events) == 1
+    summary = events[0]["rawLogSummary"]
+    assert "supersecret" not in summary
+    assert "hunter2" not in summary
+    assert "verysecret" not in summary
+    assert "REDACTED" in summary
+    assert events[0]["vpsId"] == server["id"]
+
+
+@pytest.mark.asyncio
+async def test_invalid_payload_and_future_timestamp(client):
+    server = await create_server(client)
+    enrolled = await enroll(client, server)
+    agent_token = enrolled["agent_token"]
+    future = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    result = await ingest(client, agent_token, [event_payload(timestamp=future)])
+    assert result["status"] == 400
+    bad_ip = await ingest(client, agent_token, [event_payload(source_ip="not-an-ip")])
+    assert bad_ip["status"] == 422
+    # Validation errors never echo the submitted value.
+    assert "not-an-ip" not in str(bad_ip["json"])
+
+
+@pytest.mark.asyncio
+async def test_identical_agent_ids_are_scoped_per_server(client):
+    first = await create_server(client, "edge-a")
+    second = await create_server(client, "edge-b")
+    t1 = (await enroll(client, first))["agent_token"]
+    t2 = (await enroll(client, second))["agent_token"]
+    shared = event_payload(dedupe_key="same-line")
+    shared["event_id"] = "same-agent-event-id"
+    assert (await ingest(client, t1, [shared]))["json"]["accepted"] == 1
+    assert (await ingest(client, t2, [shared]))["json"]["accepted"] == 1
+    events = (await client.get("/api/events?range=24h")).json()
+    assert {item["vpsId"] for item in events} == {first["id"], second["id"]}
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_and_server_metrics(client):
+    server = await create_server(client)
+    enrolled = await enroll(client, server)
+    response = await client.post(
+        "/api/agent/heartbeat",
+        headers={"Authorization": f"Bearer {enrolled['agent_token']}"},
+        json={
+            "agent_version": "1.0.0",
+            "os": "Debian 12",
+            "kernel": "6.1.0-amd64",
+            "uptime_seconds": 12345,
+            "cpu_usage": 12.5,
+            "ram_usage": 31.2,
+            "disk_usage": 44.0,
+            "services": {
+                "caddy": "active",
+                "firewall": "active",
+                "firewallBackend": "nftables",
+                "sshMonitor": "active",
+                "mtlsEnabled": True,
+            },
+        },
+    )
+    assert response.status_code == 200
+    detail = (await client.get(f"/api/servers/{server['id']}")).json()
+    assert detail["status"] == "online"
+    assert detail["agentStatus"] == "connected"
+    assert detail["cpuUsage"] == 12.5
+    assert detail["services"]["caddy"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_analytics_contract(client):
+    server = await create_server(client)
+    enrolled = await enroll(client, server)
+    token = enrolled["agent_token"]
+    events = [
+        event_payload(
+            classification="Country restriction",
+            source_ip="203.0.113.10",
+            http_status=403,
+            dedupe_key="country",
+        ),
+        event_payload(
+            classification="Suspicious HTTP request",
+            source_ip="203.0.113.11",
+            http_status=404,
+            dedupe_key="http",
+        ),
+        event_payload(
+            source="Linux firewall",
+            classification="Firewall blocked connection",
+            source_ip="203.0.113.12",
+            destination_port=22,
+            protocol="TCP",
+            domain=None,
+            http_method=None,
+            http_path=None,
+            http_status=None,
+            firewall_engine="nftables",
+            dedupe_key="fw",
+        ),
+        event_payload(
+            source="SSH",
+            classification="SSH authentication failure",
+            source_ip="203.0.113.13",
+            destination_port=22,
+            protocol="SSH",
+            username="root",
+            auth_method="password",
+            dedupe_key="ssh-fail",
+        ),
+        event_payload(
+            source="SSH",
+            classification="Successful authentication",
+            source_ip="198.51.100.20",
+            destination_port=22,
+            protocol="SSH",
+            username="deploy",
+            auth_method="publickey",
+            dedupe_key="ssh-ok",
+        ),
+        event_payload(
+            source="mTLS",
+            classification="mTLS rejection",
+            source_ip="203.0.113.14",
+            protocol="TLS",
+            destination_port=443,
+            dedupe_key="mtls",
+        ),
+    ]
+    result = await ingest(client, token, events)
+    assert result["status"] == 200
+    assert result["json"]["accepted"] == 6
+
+    overview = (await client.get("/api/overview?range=24h")).json()
+    assert overview["stats"]["totalRequests"]["value"] == 2
+    assert overview["stats"]["blockedConnections"]["value"] == 3
+    assert overview["stats"]["allowedConnections"]["value"] == 1
+    assert overview["stats"]["failedAuthAttempts"]["value"] == 1
+    assert overview["stats"]["rejectedMtlsConnections"]["value"] == 1
+    assert len(overview["trafficSeries"]) == 24
+
+    caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["summary"]["totalRequests"] == 2
+    assert caddy["summary"]["deniedRequests"] == 1
+    assert caddy["summary"]["mtlsRejections"] == 1
+    assert caddy["domains"] == ["monitor.test"]
+    assert any(item["name"] == "401 / 403" for item in caddy["statusCodes"])
+
+    firewall = (await client.get("/api/analytics/firewall?range=24h")).json()
+    assert firewall["summary"]["totalBlocked"] == 1
+    assert firewall["topPorts"][0]["port"] == 22
+    assert firewall["topPorts"][0]["service"] == "SSH"
+
+    ssh = (await client.get("/api/analytics/ssh?range=24h")).json()
+    assert ssh["summary"]["failedLogins"] == 1
+    assert ssh["summary"]["successfulLogins"] == 1
+    assert ssh["topUsernames"][0]["username"] == "root"
+
+    countries = (await client.get("/api/analytics/countries?range=24h")).json()
+    assert countries == []
+    ports = (await client.get("/api/analytics/ports?range=24h")).json()
+    assert any(p["port"] == 22 for p in ports)
+    traffic = (await client.get("/api/analytics/traffic?range=24h")).json()
+    assert len(traffic) == 24
+
+
+@pytest.mark.asyncio
+async def test_server_and_time_filters(client, app):
+    first = await create_server(client, "edge-01")
+    second = await create_server(client, "edge-02")
+    t1 = (await enroll(client, first))["agent_token"]
+    t2 = (await enroll(client, second))["agent_token"]
+    await ingest(client, t1, [event_payload(dedupe_key="a")])
+    await ingest(client, t2, [event_payload(dedupe_key="b")])
+    all_overview = (await client.get("/api/overview?range=24h&server_id=all")).json()
+    assert all_overview["stats"]["totalRequests"]["value"] == 2
+    one = (await client.get(f"/api/overview?range=24h&server_id={first['id']}")).json()
+    assert one["stats"]["totalRequests"]["value"] == 1
+    empty = (await client.get("/api/overview?range=1h&server_id=nonexistent")).json()
+    assert empty["stats"]["totalRequests"]["value"] == 0
+    assert empty["topCountries"] == []
+    # Old events fall outside the 1h preset but remain in the 7d preset.
+    old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    await ingest(client, t1, [event_payload(timestamp=old, dedupe_key="old")])
+    recent = (await client.get(f"/api/overview?range=1h&server_id={first['id']}")).json()
+    assert recent["stats"]["totalRequests"]["value"] == 1
+    week = (await client.get(f"/api/overview?range=7d&server_id={first['id']}")).json()
+    assert week["stats"]["totalRequests"]["value"] == 2
+
+
+@pytest.mark.asyncio
+async def test_ipv4_ipv6_and_ip_intelligence(client):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    await ingest(
+        client,
+        token,
+        [
+            event_payload(source_ip="2001:4860:4860::8888", dedupe_key="v6"),
+            event_payload(source_ip="203.0.113.77", dedupe_key="v4"),
+        ],
+    )
+    v6 = (await client.get("/api/ip/2001:4860:4860::8888")).json()
+    assert v6["ip"] == "2001:4860:4860::8888"
+    assert v6["totalEvents"] == 1
+    assert v6["geo"]["countryCode"] == "XX"
+    assert v6["geo"]["hasLocation"] is False
+    assert v6["reputation"]["providerConfigured"] is False
+    assert (await client.get("/api/ip/not-an-ip")).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_settings_never_enable_demo_mode(client):
+    response = await client.get("/api/settings")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["demoMode"] is False
+    body["demoMode"] = True
+    body["dataRetentionDays"] = 90
+    updated = await client.put("/api/settings", json=body)
+    assert updated.status_code == 200
+    assert updated.json()["demoMode"] is False
+    assert (await client.get("/api/settings")).json()["dataRetentionDays"] == 90
+
+
+@pytest.mark.asyncio
+async def test_delete_server_returns_204(client):
+    server = await create_server(client)
+    response = await client.delete(f"/api/servers/{server['id']}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert (await client.get(f"/api/servers/{server['id']}")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_retention_removes_expired_events(client, app, settings):
+    server = await create_server(client)
+    old_ms = int((datetime.now(timezone.utc) - timedelta(days=40)).timestamp() * 1000)
+    await app.state.db.execute(
+        "INSERT INTO events (id, server_id, ts_ms, source, classification, action, "
+        "source_ip, protocol, raw_log_summary, created_at_ms) VALUES "
+        "(?, ?, ?, 'Caddy', 'Allowed connection', 'allowed', '203.0.113.1', 'HTTPS', 'old', ?)",
+        ("old-event", server["id"], old_ms, old_ms),
+    )
+    manager = RetentionManager(app.state.db, settings)
+    result = await manager.run_once()
+    assert result["age_deleted"] == 1
+    assert await app.state.db.scalar("SELECT COUNT(*) FROM events") == 0
+
+
+def test_websocket_requires_auth_and_matching_origin(settings):
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from app.main import create_app
+
+    app = create_app(settings)
+    with TestClient(app) as test_client:
+        with pytest.raises(WebSocketDisconnect):
+            with test_client.websocket_connect(
+                "/ws/events",
+                headers={"origin": "http://testserver"},
+            ):
+                pass
+        with pytest.raises(WebSocketDisconnect):
+            with test_client.websocket_connect(
+                "/ws/events",
+                headers={
+                    "origin": "http://evil.example",
+                    "authorization": f"Bearer {DASHBOARD_TOKEN}",
+                },
+            ):
+                pass
+        with test_client.websocket_connect(
+            "/ws/events",
+            headers={
+                "origin": "http://testserver",
+                "authorization": f"Bearer {DASHBOARD_TOKEN}",
+            },
+        ) as socket:
+            socket.send_text("ping")

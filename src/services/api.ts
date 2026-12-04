@@ -8,6 +8,7 @@ import type {
   OverviewData,
   PortAnalyticsItem,
   SecurityEvent,
+  ServerEnrollment,
   SshAnalyticsData,
   TimeRangeFilter,
   TrafficSeriesPoint,
@@ -39,7 +40,7 @@ export class BackendUnavailableError extends Error {
 export const DEFAULT_SETTINGS: AppSettings = {
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL || '',
   wsBaseUrl: import.meta.env.VITE_WS_BASE_URL || '',
-  demoMode: (import.meta.env.VITE_DEMO_MODE ?? 'true') !== 'false',
+  demoMode: import.meta.env.VITE_DEMO_MODE === 'true',
   refreshIntervalSec: 15,
   mapAnimationSpeed: 1,
   dataRetentionDays: 30,
@@ -67,14 +68,20 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export class ThreatMonitorApi {
   private settings: AppSettings;
   private mockServers: VpsServer[] = [...INITIAL_VPS_SERVERS];
-  private mockEvents: SecurityEvent[] = generateInitialEvents(INITIAL_VPS_SERVERS, 180);
+  private mockEvents: SecurityEvent[] = [];
 
   constructor(initialSettings: AppSettings) {
     this.settings = initialSettings;
+    if (initialSettings.demoMode) {
+      this.mockEvents = generateInitialEvents(INITIAL_VPS_SERVERS, 180);
+    }
   }
 
   public updateSettings(next: AppSettings): void {
     this.settings = next;
+    if (next.demoMode && this.mockEvents.length === 0) {
+      this.mockEvents = generateInitialEvents(this.mockServers, 180);
+    }
   }
 
   public getMockServers(): VpsServer[] {
@@ -113,12 +120,13 @@ export class ThreatMonitorApi {
   private async request<T>(path: string, init?: RequestInit, params?: Record<string, string | undefined>): Promise<T> {
     const url = this.buildUrl(path, params);
     try {
+      const hasBody = init?.body !== undefined && init?.body !== null;
       const response = await fetch(url, {
         ...init,
         credentials: 'same-origin', // Works seamlessly behind Caddy + mTLS same-origin proxy
         headers: {
-          'Content-Type': 'application/json',
           Accept: 'application/json',
+          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
           ...(init?.headers || {}),
         },
       });
@@ -129,7 +137,11 @@ export class ThreatMonitorApi {
           response.status
         );
       }
-      return (await response.json()) as T;
+      // 204 No Content and empty bodies are valid for DELETE and some PUTs.
+      if (response.status === 204) return undefined as T;
+      const text = await response.text();
+      if (!text) return undefined as T;
+      return JSON.parse(text) as T;
     } catch (err) {
       if (err instanceof BackendUnavailableError) throw err;
       throw new BackendUnavailableError(
@@ -251,6 +263,39 @@ export class ThreatMonitorApi {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  }
+
+  public async createEnrollment(serverId: string): Promise<ServerEnrollment> {
+    if (this.settings.demoMode) {
+      return {
+        token: 'demo-enrollment-token-not-sent-to-production',
+        tokenPrefix: 'demo-enrollment',
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        serverId,
+      };
+    }
+    return this.request<ServerEnrollment>(
+      `/api/servers/${encodeURIComponent(serverId)}/enrollment`,
+      { method: 'POST' }
+    );
+  }
+
+  public async rotateCredential(serverId: string): Promise<ServerEnrollment> {
+    if (this.settings.demoMode) {
+      return this.createEnrollment(serverId);
+    }
+    return this.request<ServerEnrollment>(
+      `/api/servers/${encodeURIComponent(serverId)}/rotate-credential`,
+      { method: 'POST' }
+    );
+  }
+
+  public async revokeCredential(serverId: string): Promise<void> {
+    if (this.settings.demoMode) return;
+    await this.request<void>(
+      `/api/servers/${encodeURIComponent(serverId)}/revoke-credential`,
+      { method: 'POST' }
+    );
   }
 
   public async removeServer(id: string): Promise<void> {

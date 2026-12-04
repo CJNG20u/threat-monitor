@@ -166,6 +166,12 @@ export const EventDetailDrawer: React.FC = () => {
                   <dd className="font-mono text-slate-800 dark:text-slate-200 mt-0.5">{ev.authMethod}</dd>
                 </div>
               )}
+              {ev.networkInterface && (
+                <div>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Network Interface</dt>
+                  <dd className="font-mono text-slate-800 dark:text-slate-200 mt-0.5">{ev.networkInterface}</dd>
+                </div>
+              )}
               {ev.ruleId && (
                 <div>
                   <dt className="text-xs text-slate-500 dark:text-slate-400">Matched Rule</dt>

@@ -1,0 +1,43 @@
+[Unit]
+Description=xLab Threat Monitor read-only VPS telemetry agent
+Documentation=https://github.com/CJNG20u/threat-monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xlab-agent
+Group=xlab-agent
+WorkingDirectory=/opt/xlab-agent
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/xlab-agent/venv/bin/python -m xlab_agent run --config /etc/xlab-agent/config.yaml
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+UMask=0077
+
+# Read-only, least-privilege execution. The agent never modifies firewall,
+# SSH, Caddy or system configuration and has no shell access.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/etc/xlab-agent
+ReadWritePaths=/var/lib/xlab-agent
+StateDirectory=xlab-agent
+MemoryMax=192M
+CPUQuota=15%
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target
