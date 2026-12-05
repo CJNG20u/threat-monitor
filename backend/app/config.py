@@ -46,6 +46,13 @@ def _bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _optional_bool(name: str) -> Optional[bool]:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return None
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _int(name: str, default: int) -> int:
     try:
         return int(_env(name, str(default)))
@@ -131,6 +138,8 @@ class Settings:
     agent_public_url: str = ""
     host: str = "0.0.0.0"
     port: int = 8000
+    agent_host: str = "0.0.0.0"
+    agent_port: int = 8001
     log_level: str = "INFO"
     static_dir: Path = Path("/app/static")
 
@@ -141,10 +150,16 @@ class Settings:
     # Dashboard authentication. Caddy injects an identity and the proxy secret
     # only after mTLS verification. The app validates the actual network peer
     # independently of any forwarded client address header.
-    dashboard_auth_mode: str = "trusted_proxy"  # trusted_proxy | token | disabled
+    dashboard_auth_mode: str = "local"  # local | trusted_proxy | token | disabled
     dashboard_api_token: str = ""
     dashboard_identity_header: str = "X-Xlab-User"
     dashboard_proxy_secret: str = ""
+    dashboard_setup_token: str = ""
+    session_ttl_hours: int = 24
+    session_idle_minutes: int = 60
+    session_cookie_secure: Optional[bool] = None
+    login_requests_per_minute: int = 10
+    setup_requests_per_minute: int = 5
     trusted_proxy_addresses: List[str] = field(
         default_factory=lambda: ["127.0.0.1/32", "::1/128"]
     )
@@ -197,8 +212,10 @@ class Settings:
     demo_mode: bool = False
 
     def __post_init__(self) -> None:
-        if self.dashboard_auth_mode not in {"trusted_proxy", "token", "disabled"}:
-            raise ValueError("DASHBOARD_AUTH_MODE must be trusted_proxy, token or disabled")
+        if self.dashboard_auth_mode not in {"local", "trusted_proxy", "token", "disabled"}:
+            raise ValueError(
+                "DASHBOARD_AUTH_MODE must be local, trusted_proxy, token or disabled"
+            )
         if self.dashboard_auth_mode == "trusted_proxy":
             _validate_secret("DASHBOARD_PROXY_SECRET", self.dashboard_proxy_secret)
             _host_networks(self.trusted_proxy_addresses, "TRUSTED_PROXY_ADDRESSES")
@@ -206,8 +223,27 @@ class Settings:
             _validate_secret("DASHBOARD_API_TOKEN", self.dashboard_api_token)
         if self.dashboard_auth_mode == "disabled" and self.environment.lower() != "test":
             raise ValueError(
-                "DASHBOARD_AUTH_MODE=disabled is refused. Use trusted_proxy or token."
+                "DASHBOARD_AUTH_MODE=disabled is refused. Use local, trusted_proxy or token."
             )
+        if self.dashboard_setup_token and len(self.dashboard_setup_token) < 16:
+            raise ValueError("DASHBOARD_SETUP_TOKEN must be at least 16 characters")
+        if self.session_ttl_hours < 1 or self.session_ttl_hours > 720:
+            raise ValueError("SESSION_TTL_HOURS must be between 1 and 720")
+        if self.session_idle_minutes < 5 or self.session_idle_minutes > 10080:
+            raise ValueError("SESSION_IDLE_MINUTES must be between 5 and 10080")
+        if self.login_requests_per_minute < 1 or self.login_requests_per_minute > 1000:
+            raise ValueError("LOGIN_REQUESTS_PER_MINUTE must be between 1 and 1000")
+        if self.setup_requests_per_minute < 1 or self.setup_requests_per_minute > 1000:
+            raise ValueError("SETUP_REQUESTS_PER_MINUTE must be between 1 and 1000")
+        if self.agent_port < 1 or self.agent_port > 65535:
+            raise ValueError("AGENT_PORT must be between 1 and 65535")
+        if self.port < 1 or self.port > 65535:
+            raise ValueError("BACKEND_PORT must be between 1 and 65535")
+        if (
+            self.agent_port == self.port
+            and self.environment.lower() != "test"
+        ):
+            raise ValueError("AGENT_PORT must differ from BACKEND_PORT for listener isolation")
         from urllib.parse import urlsplit
 
         for name, url in (("PUBLIC_URL", self.public_url), ("AGENT_PUBLIC_URL", self.agent_public_url)):
@@ -252,6 +288,8 @@ class Settings:
 
     @property
     def secure_cookie(self) -> bool:
+        if self.session_cookie_secure is not None:
+            return self.session_cookie_secure
         return self.environment.lower() == "production"
 
     @property
@@ -269,15 +307,23 @@ class Settings:
             agent_public_url=_env("AGENT_PUBLIC_URL", "").rstrip("/"),
             host=_env("BACKEND_HOST", "0.0.0.0"),
             port=_int("BACKEND_PORT", 8000),
+            agent_host=_env("AGENT_HOST", "0.0.0.0"),
+            agent_port=_int("AGENT_PORT", 8001),
             log_level=_env("LOG_LEVEL", "INFO").upper(),
             static_dir=Path(_env("STATIC_DIR", "/app/static")),
             data_dir=data_dir,
             db_path=db_path,
             geoip_dir=geoip_dir,
-            dashboard_auth_mode=_env("DASHBOARD_AUTH_MODE", "trusted_proxy").lower(),
+            dashboard_auth_mode=_env("DASHBOARD_AUTH_MODE", "local").lower(),
             dashboard_api_token=_secret("DASHBOARD_API_TOKEN", ""),
             dashboard_identity_header=_env("DASHBOARD_IDENTITY_HEADER", "X-Xlab-User"),
             dashboard_proxy_secret=_secret("DASHBOARD_PROXY_SECRET", ""),
+            dashboard_setup_token=_secret("DASHBOARD_SETUP_TOKEN", ""),
+            session_ttl_hours=_int("SESSION_TTL_HOURS", 24),
+            session_idle_minutes=_int("SESSION_IDLE_MINUTES", 60),
+            session_cookie_secure=_optional_bool("SESSION_COOKIE_SECURE"),
+            login_requests_per_minute=_int("LOGIN_REQUESTS_PER_MINUTE", 10),
+            setup_requests_per_minute=_int("SETUP_REQUESTS_PER_MINUTE", 5),
             trusted_proxy_addresses=_list(
                 "TRUSTED_PROXY_ADDRESSES", "127.0.0.1/32,::1/128"
             ),

@@ -402,6 +402,16 @@ def _default_settings(request: Request) -> Dict[str, Any]:
     }
 
 
+@router.post(
+    "/system/maintenance",
+    dependencies=[Depends(require_dashboard_write)],
+)
+async def run_maintenance(request: Request):
+    """Run one bounded retention/checkpoint pass without waiting for the timer."""
+    result = await request.app.state.retention.run_once()
+    return {"ok": True, "result": result}
+
+
 @router.get("/settings", dependencies=[Depends(require_dashboard)])
 async def get_settings(request: Request):
     defaults = _default_settings(request)

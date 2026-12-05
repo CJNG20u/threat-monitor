@@ -70,6 +70,28 @@ async def test_credential_isolation_and_revocation(client, app):
 
 
 @pytest.mark.asyncio
+async def test_agent_credential_rotation_revokes_previous_token(client):
+    server = await create_server(client)
+    old_token = (await enroll(client, server))["agent_token"]
+    rotated = await client.post(f"/api/servers/{server['id']}/rotate-credential")
+    assert rotated.status_code == 200
+    assert rotated.json()["token"].startswith("xlab_enroll_")
+
+    old_use = await ingest(client, old_token, [event_payload(dedupe_key="old-cred")])
+    assert old_use["status"] == 401
+
+    enrollment = await client.post(
+        "/api/agent/enroll", json={"enrollment_token": rotated.json()["token"]}
+    )
+    assert enrollment.status_code == 200
+    new_token = enrollment.json()["agent_token"]
+    assert new_token != old_token
+    accepted = await ingest(client, new_token, [event_payload(dedupe_key="new-cred")])
+    assert accepted["status"] == 200
+    assert accepted["json"]["accepted"] == 1
+
+
+@pytest.mark.asyncio
 async def test_event_ingestion_dedupe_and_redaction(client, app):
     server = await create_server(client)
     enrolled = await enroll(client, server)
@@ -77,7 +99,7 @@ async def test_event_ingestion_dedupe_and_redaction(client, app):
     secret_event = event_payload(
         raw_log_summary=(
             "Authorization: Bearer supersecret Cookie: session=abcdef "
-            "password=hunter2 api_key=verysecret"
+            "xlab_session=session-token password=hunter2 api_key=verysecret"
         )
     )
     first = await ingest(client, agent_token, [secret_event])
@@ -92,6 +114,7 @@ async def test_event_ingestion_dedupe_and_redaction(client, app):
     assert "supersecret" not in summary
     assert "hunter2" not in summary
     assert "verysecret" not in summary
+    assert "session-token" not in summary
     assert "REDACTED" in summary
     assert events[0]["vpsId"] == server["id"]
 

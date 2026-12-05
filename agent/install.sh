@@ -15,6 +15,7 @@ ENABLE_CADDY=0
 ENABLE_FIREWALL=0
 ENABLE_SSH=0
 ALLOW_INSECURE_HTTP=0
+AUTO_DETECT=1
 
 usage() {
   cat <<'EOF'
@@ -27,6 +28,7 @@ Options:
   --enable-firewall   Grant read access to adm/systemd-journal groups
   --enable-ssh        Grant read access to adm/systemd-journal groups
   --allow-insecure-http  Explicit opt-in for private/loopback HTTP (never TLS verification off)
+  --no-auto-detect    Do not grant groups for automatically detected services
   --help              Show this help
 
 The enrollment token must be supplied through XLAB_ENROLLMENT_TOKEN so it does
@@ -41,6 +43,7 @@ while [[ $# -gt 0 ]]; do
     --enable-firewall) ENABLE_FIREWALL=1; shift ;;
     --enable-ssh) ENABLE_SSH=1; shift ;;
     --allow-insecure-http) ALLOW_INSECURE_HTTP=1; shift ;;
+    --no-auto-detect) AUTO_DETECT=0; shift ;;
     --help|-h) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
   esac
@@ -87,12 +90,15 @@ install -d -m 0755 "$INSTALL_DIR"
 install -d -m 0750 -o root -g "$SERVICE_USER" "$CONFIG_DIR"
 install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIR"
 
-rm -rf "$INSTALL_DIR/app"
-install -d -m 0755 "$INSTALL_DIR/app"
-cp -a "$SCRIPT_DIR/xlab_agent" "$INSTALL_DIR/app/"
-cp -a "$SCRIPT_DIR/requirements.txt" "$INSTALL_DIR/app/"
+rm -rf "$INSTALL_DIR/app" "$INSTALL_DIR/xlab_agent"
+install -d -m 0755 "$INSTALL_DIR"
+cp -a "$SCRIPT_DIR/xlab_agent" "$INSTALL_DIR/xlab_agent"
+cp -a "$SCRIPT_DIR/requirements.txt" "$INSTALL_DIR/requirements.txt"
+chown -R root:root "$INSTALL_DIR"
+find "$INSTALL_DIR" -type d -exec chmod 0755 {} +
+find "$INSTALL_DIR" -type f -exec chmod 0644 {} +
 python3 -m venv --system-site-packages "$INSTALL_DIR/venv"
-"$INSTALL_DIR/venv/bin/pip" install --quiet --no-input -r "$INSTALL_DIR/app/requirements.txt"
+"$INSTALL_DIR/venv/bin/pip" install --quiet --no-input -r "$INSTALL_DIR/requirements.txt"
 
 if [[ ! -f "$CONFIG_DIR/config.yaml" ]]; then
   if [[ -z "$SERVER_URL" ]]; then
@@ -114,19 +120,34 @@ else
   fi
 fi
 
-# The service account only needs read access to the logs it monitors.
-if getent group systemd-journal >/dev/null; then
-  usermod -aG systemd-journal "$SERVICE_USER"
+# Detect supported local services, then grant only the groups needed by the
+# collectors that will actually be enabled. No broad access is granted when the
+# corresponding service is absent.
+if [[ "$AUTO_DETECT" -eq 1 ]]; then
+  if [[ -d /var/log/caddy ]] || systemctl list-unit-files --type=service 2>/dev/null | grep -q '^caddy\.service'; then
+    ENABLE_CADDY=1
+  fi
+  if [[ -f /var/log/auth.log ]] || [[ -f /var/log/secure ]]; then
+    ENABLE_SSH=1
+  fi
+  if command -v ufw >/dev/null 2>&1 || command -v nft >/dev/null 2>&1 || command -v iptables >/dev/null 2>&1; then
+    ENABLE_FIREWALL=1
+  fi
 fi
-if getent group adm >/dev/null; then
-  usermod -aG adm "$SERVICE_USER"
+echo "Detected collectors: caddy=$ENABLE_CADDY firewall=$ENABLE_FIREWALL ssh=$ENABLE_SSH"
+
+if [[ "$ENABLE_CADDY" -eq 1 || "$ENABLE_FIREWALL" -eq 1 || "$ENABLE_SSH" -eq 1 ]]; then
+  if getent group systemd-journal >/dev/null; then
+    usermod -aG systemd-journal "$SERVICE_USER"
+  fi
+fi
+if [[ "$ENABLE_FIREWALL" -eq 1 || "$ENABLE_SSH" -eq 1 ]]; then
+  if getent group adm >/dev/null; then
+    usermod -aG adm "$SERVICE_USER"
+  fi
 fi
 if [[ "$ENABLE_CADDY" -eq 1 ]] && getent group caddy >/dev/null; then
   usermod -aG caddy "$SERVICE_USER"
-fi
-if [[ "$ENABLE_FIREWALL" -eq 1 ]] || [[ "$ENABLE_SSH" -eq 1 ]]; then
-  # adm membership above covers /var/log/auth.log and /var/log/ufw.log.
-  :
 fi
 
 install -m 0644 "$SCRIPT_DIR/xlab-agent.service" "$SERVICE_FILE"
@@ -136,7 +157,8 @@ systemctl daemon-reload
 # service; the token is passed through the environment, never a URL.
 if [[ -n "$ENROLLMENT_TOKEN" ]]; then
   install -m 0600 -o "$SERVICE_USER" -g "$SERVICE_USER" /dev/null "$CONFIG_DIR/agent.token"
-  runuser -u "$SERVICE_USER" -- env XLAB_ENROLLMENT_TOKEN="$ENROLLMENT_TOKEN" \
+  runuser -u "$SERVICE_USER" -- env PYTHONPATH="$INSTALL_DIR" \
+    XLAB_ENROLLMENT_TOKEN="$ENROLLMENT_TOKEN" \
     "$INSTALL_DIR/venv/bin/python" -m xlab_agent enroll --config "$CONFIG_DIR/config.yaml"
   systemctl enable xlab-agent.service
   systemctl restart xlab-agent.service
@@ -153,7 +175,7 @@ else
   echo "  sudo systemctl start xlab-agent"
 fi
 
-echo "Installed agent version: $("$INSTALL_DIR/venv/bin/python" -m xlab_agent --version)"
+echo "Installed agent version: $(PYTHONPATH="$INSTALL_DIR" "$INSTALL_DIR/venv/bin/python" -m xlab_agent --version)"
 echo "Configuration: $CONFIG_DIR/config.yaml"
 echo "Check status: systemctl status xlab-agent"
-echo "Queue status: sudo -u $SERVICE_USER $INSTALL_DIR/venv/bin/python -m xlab_agent status --config $CONFIG_DIR/config.yaml"
+echo "Queue status: sudo -u $SERVICE_USER env PYTHONPATH=$INSTALL_DIR $INSTALL_DIR/venv/bin/python -m xlab_agent status --config $CONFIG_DIR/config.yaml"

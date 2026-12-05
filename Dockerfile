@@ -32,7 +32,7 @@ COPY --from=frontend /build/dist ./static
 RUN mkdir -p /data/db /data/geoip && chown -R 10001:10001 /app /data
 
 USER 10001:10001
-EXPOSE 8000
+EXPOSE 8000 8001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)" || exit 1

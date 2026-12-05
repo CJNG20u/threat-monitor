@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import ipaddress
+import re
 import secrets
 import time
+import uuid
 from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import Deque, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
-from fastapi import HTTPException, Request, WebSocket, status
+from fastapi import HTTPException, Request, Response, WebSocket, status
 
 from .config import Settings
 from .database import Database, now_ms
@@ -20,10 +23,20 @@ from .database import Database, now_ms
 _CONTROL_CHARS = set(range(0, 32)) | set(range(127, 160))
 
 
+SESSION_COOKIE = "xlab_session"
+CSRF_HEADER = "x-csrf-token"
+_SCRYPT_N = 2**14
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SCRYPT_LEN = 32
+
+
 @dataclass(frozen=True)
 class DashboardIdentity:
     principal: str
     mode: str
+    session_id: Optional[str] = None
+    csrf_token: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +95,180 @@ def _valid_identity(value: str) -> bool:
     return "\r" not in value and "\n" not in value
 
 
+def _b64(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+
+def _unb64(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def hash_password(password: str) -> str:
+    """Hash an administrator password with scrypt and a per-password salt."""
+    if not password or len(password) > 256:
+        raise ValueError("password length is invalid")
+    salt = secrets.token_bytes(16)
+    derived = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=_SCRYPT_N,
+        r=_SCRYPT_R,
+        p=_SCRYPT_P,
+        dklen=_SCRYPT_LEN,
+    )
+    return (
+        f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}$"
+        f"{_b64(salt)}${_b64(derived)}"
+    )
+
+
+def verify_password(password: str, encoded: str) -> bool:
+    try:
+        algorithm, n_raw, r_raw, p_raw, salt_raw, digest_raw = encoded.split("$", 5)
+        if algorithm != "scrypt":
+            return False
+        n, r, p = int(n_raw), int(r_raw), int(p_raw)
+        if (n, r, p) != (_SCRYPT_N, _SCRYPT_R, _SCRYPT_P):
+            # Accept the encoded parameters, but bound them to avoid a hostile
+            # database row causing excessive CPU use.
+            if n < 2**12 or n > 2**18 or r < 1 or r > 32 or p < 1 or p > 8:
+                return False
+        salt = _unb64(salt_raw)
+        expected = _unb64(digest_raw)
+        derived = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt,
+            n=n,
+            r=r,
+            p=p,
+            dklen=len(expected),
+        )
+        return hmac.compare_digest(derived, expected)
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+# A constant dummy hash keeps unknown-user login attempts close to the same
+# computational cost as valid-user attempts.
+_DUMMY_PASSWORD_HASH = hash_password("xlab-invalid-login-placeholder")
+
+
+def valid_username(value: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9._@-]{3,64}", value or ""))
+
+
+def validate_password_strength(password: str, username: str = "") -> Optional[str]:
+    if len(password) < 12:
+        return "Password must be at least 12 characters"
+    if len(password) > 256:
+        return "Password is too long"
+    if username and username.lower() in password.lower():
+        return "Password must not contain the username"
+    if password.strip().lower() in {"password", "password123", "changeme", "admin"}:
+        return "Password is too predictable"
+    return None
+
+
+async def create_dashboard_session(
+    db: Database,
+    user_id: str,
+    ttl_hours: int,
+    ip: str = "",
+    user_agent: str = "",
+) -> Dict[str, Any]:
+    """Create an opaque server-side session; only its hash is persisted."""
+    now = now_ms()
+    token = secrets.token_urlsafe(48)
+    csrf = secrets.token_urlsafe(32)
+    session_id = uuid.uuid4().hex
+    expires = now + max(1, int(ttl_hours)) * 3600 * 1000
+    await db.execute(
+        "INSERT INTO dashboard_sessions "
+        "(id, token_hash, user_id, csrf_token, created_at_ms, expires_at_ms, "
+        "last_seen_ms, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            session_id,
+            hash_token(token),
+            user_id,
+            csrf,
+            now,
+            expires,
+            now,
+            ip[:128],
+            user_agent[:512],
+        ),
+    )
+    # Bound the number of live sessions per administrator.
+    await db.execute(
+        "UPDATE dashboard_sessions SET revoked_at_ms=? "
+        "WHERE user_id=? AND revoked_at_ms IS NULL AND id NOT IN "
+        "(SELECT id FROM dashboard_sessions WHERE user_id=? AND revoked_at_ms IS NULL "
+        "ORDER BY created_at_ms DESC LIMIT 10)",
+        (now, user_id, user_id),
+    )
+    return {"token": token, "csrf_token": csrf, "session_id": session_id, "expires_ms": expires}
+
+
+def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=max(1, int(settings.session_ttl_hours)) * 3600,
+        httponly=True,
+        secure=settings.secure_cookie,
+        samesite="lax",
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path="/",
+        httponly=True,
+        secure=settings.secure_cookie,
+        samesite="lax",
+    )
+
+
+async def _local_identity(request: Request) -> Optional[DashboardIdentity]:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        return None
+    db: Database = request.app.state.db
+    row = await db.fetchone(
+        "SELECT s.id AS session_id, s.csrf_token, s.expires_at_ms, s.revoked_at_ms, "
+        "s.last_seen_ms, u.id AS user_id, u.username, u.role, u.disabled "
+        "FROM dashboard_sessions s JOIN dashboard_users u ON u.id = s.user_id "
+        "WHERE s.token_hash = ?",
+        (hash_token(token),),
+    )
+    if row is None:
+        return None
+    current = now_ms()
+    settings = request.app.state.settings
+    idle_ms = max(5, int(settings.session_idle_minutes)) * 60 * 1000
+    if (
+        row["revoked_at_ms"] is not None
+        or int(row["expires_at_ms"] or 0) <= current
+        or current - int(row["last_seen_ms"] or 0) > idle_ms
+        or bool(row["disabled"])
+    ):
+        return None
+    # Refresh last_seen at most once per minute.
+    if current - int(row["last_seen_ms"] or 0) >= 60_000:
+        await db.execute(
+            "UPDATE dashboard_sessions SET last_seen_ms=? WHERE id=?",
+            (current, row["session_id"]),
+        )
+    return DashboardIdentity(
+        principal=str(row["username"]),
+        mode="local",
+        session_id=str(row["session_id"]),
+        csrf_token=str(row["csrf_token"]),
+    )
+
+
 async def require_dashboard(request: Request) -> DashboardIdentity:
     settings: Settings = request.app.state.settings
     mode = settings.dashboard_auth_mode
@@ -98,6 +285,27 @@ async def require_dashboard(request: Request) -> DashboardIdentity:
                 headers={"WWW-Authenticate": "Bearer"},
             )
         return DashboardIdentity(principal="api-token", mode="token")
+
+    if mode == "local":
+        # Optional automation token remains usable alongside local sessions.
+        provided = _bearer(request)
+        if provided:
+            if settings.dashboard_api_token and hmac.compare_digest(
+                provided, settings.dashboard_api_token
+            ):
+                return DashboardIdentity(principal="api-token", mode="token")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Dashboard authentication required",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        identity = await _local_identity(request)
+        if identity is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Dashboard authentication required",
+            )
+        return identity
 
     # Trusted proxy mode. The actual TCP peer must be one of the explicitly
     # configured Caddy addresses. Forwarded client IP headers are never used
@@ -123,6 +331,14 @@ async def require_dashboard_write(request: Request) -> DashboardIdentity:
     # requests must be JSON and, when an Origin is supplied by a browser,
     # it must match the request host or an explicitly allowed origin.
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if identity.mode == "local":
+            provided = _single_header(request, CSRF_HEADER)
+            if (
+                not identity.csrf_token
+                or not provided
+                or not hmac.compare_digest(provided, identity.csrf_token)
+            ):
+                raise HTTPException(status_code=403, detail="Invalid CSRF token")
         content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
         has_body = request.headers.get("content-length", "0") not in ("", "0")
         if request.method != "DELETE" and has_body and content_type != "application/json":

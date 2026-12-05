@@ -9,11 +9,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import mimetypes
+import os
 import re
+import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -28,7 +30,8 @@ from .geoip import GeoIPService
 from .logging_config import configure_logging
 from .realtime import RealtimeHub
 from .retention import RetentionManager
-from .routers import agents, dashboard, ws
+from .middleware import RequestSizeLimitMiddleware
+from .routers import agents, auth, dashboard, ws
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +136,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             resolved.heartbeat_requests_per_minute * 4,
             max_keys=resolved.rate_limit_max_keys,
         )
+        app.state.login_limiter = SlidingWindowLimiter(
+            resolved.login_requests_per_minute,
+            max_keys=resolved.rate_limit_max_keys,
+        )
+        app.state.setup_limiter = SlidingWindowLimiter(
+            resolved.setup_requests_per_minute,
+            max_keys=resolved.rate_limit_max_keys,
+        )
         db = Database(resolved.db_path)
         await db.initialize()
         app.state.db = db
+        await _prepare_bootstrap_token(app, resolved, db)
         geoip = GeoIPService(resolved.geoip_dir, resolved.geoip_enabled)
         geoip.open()
         app.state.geoip = geoip
@@ -191,6 +203,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if resolved.environment.lower() == "development" else None,
         lifespan=lifespan,
     )
+
+    app.add_middleware(RequestSizeLimitMiddleware, max_bytes=resolved.max_request_bytes)
 
     if resolved.allowed_origins:
         app.add_middleware(
@@ -297,6 +311,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def api_version():
         return {"version": APP_VERSION}
 
+    app.include_router(auth.router)
     app.include_router(dashboard.router)
     app.include_router(agents.router)
     app.include_router(ws.router)
@@ -362,6 +377,8 @@ async def _limiter_cleanup_loop(app: FastAPI) -> None:
             "enroll_limiter",
             "event_limiter",
             "heartbeat_limiter",
+            "login_limiter",
+            "setup_limiter",
         ):
             limiter = getattr(app.state, name, None)
             if limiter is not None:
@@ -381,6 +398,91 @@ async def _geoip_reload_loop(geoip: GeoIPService, interval: int) -> None:
                 logger.info("GeoIP databases reloaded after file update")
         except Exception:  # noqa: BLE001
             logger.exception("GeoIP reload check failed")
+
+
+async def _prepare_bootstrap_token(app: FastAPI, settings: Settings, db: Database) -> None:
+    """Create a one-time first-run setup token for standalone local auth."""
+    app.state.bootstrap_token = None
+    app.state.bootstrap_token_path = None
+    if settings.dashboard_auth_mode != "local":
+        return
+    users = int(await db.scalar("SELECT COUNT(*) FROM dashboard_users", default=0) or 0)
+    if users > 0:
+        try:
+            (settings.db_path.parent / "setup-token").unlink()
+        except OSError:
+            pass
+        return
+    if settings.dashboard_setup_token:
+        app.state.bootstrap_token = settings.dashboard_setup_token
+        logger.warning(
+            "First-run setup required; DASHBOARD_SETUP_TOKEN is configured"
+        )
+        return
+    path = settings.db_path.parent / "setup-token"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file():
+            token = path.read_text(encoding="utf-8").strip()
+        else:
+            token = secrets.token_urlsafe(32)
+            fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(fd, token.encode("utf-8"))
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.chmod(path, 0o600)
+    except OSError as exc:
+        raise RuntimeError(
+            "Could not create the first-run setup token; set DASHBOARD_SETUP_TOKEN"
+        ) from exc
+    if not token:
+        raise RuntimeError("The first-run setup token file is empty")
+    app.state.bootstrap_token = token
+    app.state.bootstrap_token_path = path
+    logger.warning(
+        "First-run administrator setup is required. Setup token: %s", path
+    )
+
+
+_AGENT_LISTENER_EXACT = {"/health", "/ready", "/api/version"}
+
+
+def _listener_path_allowed(role: str, path: str) -> bool:
+    is_agent_path = path == "/api/agent" or path.startswith("/api/agent/")
+    if role == "agent":
+        return path in _AGENT_LISTENER_EXACT or is_agent_path
+    if role == "dashboard":
+        return not is_agent_path
+    return True
+
+
+class ListenerBoundary:
+    """ASGI wrapper that enforces per-listener route isolation.
+
+    The same application object and lifespan are shared by the dashboard and
+    agent Uvicorn servers, but the public dashboard listener cannot reach agent
+    ingestion routes and the private agent listener cannot reach dashboard APIs.
+    """
+
+    def __init__(self, app: Any, role: str) -> None:
+        self.app = app
+        self.role = role
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in {"http", "websocket"}:
+            path = scope.get("path", "")
+            if not _listener_path_allowed(self.role, path):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    response = JSONResponse({"detail": "Not found"}, status_code=404)
+                    await response(scope, receive, send)
+                return
+            scope = dict(scope)
+            scope["xlab_listener_role"] = self.role
+        await self.app(scope, receive, send)
 
 
 app = create_app()

@@ -122,19 +122,39 @@ export class ThreatMonitorApi {
     const url = this.buildUrl(path, params);
     try {
       const hasBody = init?.body !== undefined && init?.body !== null;
+      const method = (init?.method || 'GET').toUpperCase();
+      let csrfToken = '';
+      try {
+        csrfToken = sessionStorage.getItem('xlab_csrf') || '';
+      } catch {
+        csrfToken = '';
+      }
       const response = await fetch(url, {
         ...init,
-        credentials: 'same-origin', // Works seamlessly behind Caddy + mTLS same-origin proxy
+        credentials: 'same-origin', // Works behind trusted proxies and local sessions
         headers: {
           Accept: 'application/json',
           ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+          ...(csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)
+            ? { 'X-CSRF-Token': csrfToken }
+            : {}),
           ...(init?.headers || {}),
         },
       });
       if (!response.ok) {
+        let detail = '';
+        try {
+          const errorText = await response.text();
+          if (errorText) {
+            const parsed = JSON.parse(errorText) as { detail?: unknown };
+            if (typeof parsed.detail === 'string') detail = parsed.detail;
+          }
+        } catch {
+          detail = '';
+        }
         throw new BackendUnavailableError(
           url,
-          `FastAPI backend returned HTTP ${response.status} for ${path}`,
+          detail || `FastAPI backend returned HTTP ${response.status} for ${path}`,
           response.status
         );
       }
@@ -318,6 +338,28 @@ export class ThreatMonitorApi {
       );
     }
     return this.request<IpIntelligenceData>(`/api/ip/${encodeURIComponent(address)}`);
+  }
+
+  public async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    if (this.settings.demoMode) return;
+    await this.request<void>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
+  }
+
+  public async logout(): Promise<void> {
+    if (this.settings.demoMode) return;
+    await this.request<void>('/api/auth/logout', { method: 'POST' });
+    try {
+      sessionStorage.removeItem('xlab_csrf');
+      sessionStorage.removeItem('xlab_auth_mode');
+    } catch {
+      // Ignore storage errors.
+    }
   }
 
   // Additional: storage / retention / GeoIP status

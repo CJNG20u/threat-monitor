@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, EyeOff, RefreshCw, Server, Shield, Smartphone } from 'lucide-react';
+import { Check, EyeOff, KeyRound, LogOut, RefreshCw, Server, Shield, Smartphone } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { PWAInstallButton } from '../components/PWAControls';
 import { useApp } from '../context/AppContext';
@@ -20,6 +20,42 @@ export default function SettingsPage() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [systemStatusError, setSystemStatusError] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
+  const [localAuth, setLocalAuth] = useState(false);
+
+  useEffect(() => {
+    try {
+      setLocalAuth(sessionStorage.getItem('xlab_auth_mode') === 'local');
+    } catch {
+      setLocalAuth(false);
+    }
+  }, []);
+
+  const handleChangePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPasswordNotice(null);
+    if (newPassword !== confirmPassword) {
+      setPasswordNotice('New passwords do not match');
+      return;
+    }
+    try {
+      await api.changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordNotice('Password updated. Other sessions were revoked.');
+    } catch (err) {
+      setPasswordNotice(err instanceof Error ? err.message : 'Unable to change password');
+    }
+  };
+
+  const handleLogout = async () => {
+    await api.logout();
+    window.location.reload();
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -80,6 +116,76 @@ export default function SettingsPage() {
           <span>Manage VPS Fleet ({servers.length})</span>
         </button>
       </div>
+
+      {localAuth && (
+        <section className="soc-panel rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Local Administrator Session
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Opaque server-side session with CSRF protection. Change the password or sign out.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign out</span>
+            </button>
+          </div>
+          <form onSubmit={handleChangePassword} className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-xs">
+            <label className="block space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">Current password</span>
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] text-slate-900 dark:text-slate-100"
+                required
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">New password</span>
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] text-slate-900 dark:text-slate-100"
+                required
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">Confirm new password</span>
+              <input
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] text-slate-900 dark:text-slate-100"
+                required
+              />
+            </label>
+            <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2">
+              <p className={`text-[11px] ${passwordNotice?.includes('updated') ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                {passwordNotice || 'Passwords are stored as scrypt hashes; session tokens are hashed server-side.'}
+              </p>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Update password</span>
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
       {/* Backend API & Demonstration Mode */}
       <section className="soc-panel rounded-xl p-5 space-y-4">

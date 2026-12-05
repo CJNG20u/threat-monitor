@@ -7,8 +7,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 MAX_SUMMARY = 600
 SENSITIVE = {
     "authorization", "auth", "cookie", "password", "passwd", "pwd", "secret",
-    "token", "access_token", "refresh_token", "api_key", "apikey", "key",
-    "session", "sessionid", "client_secret", "signature", "sig", "otp", "code",
+    "token", "access_token", "refresh_token", "api_key", "apikey", "key", "xlab_session",
+    "session", "sessionid", "csrf_token", "client_secret", "signature", "sig", "otp", "code",
     "subject", "serial", "serial_number", "client_certificate_subject",
     "client_certificate_serial", "certificate_subject", "certificate_serial",
     "jwt",
@@ -27,7 +27,7 @@ HEADER_PATTERNS = [
 ]
 KV_RE = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|access_token|refresh_token|"
-    r"api_key|apikey|session|sessionid|client_secret|signature|sig|"
+    r"api_key|apikey|session|sessionid|csrf_token|client_secret|signature|sig|"
     r"subject|serial|serial_number|client_certificate_subject|client_certificate_serial|"
     r"certificate_subject|certificate_serial|jwt)"
     r"\s*([=:])\s*([^\s&,;\"'}]+)"

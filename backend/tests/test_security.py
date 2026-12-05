@@ -138,3 +138,31 @@ def test_geoip_update_timestamp_and_reload_status(tmp_path):
         assert service.status.as_dict()["last_update"] == "2026-01-01T00:00:00Z"
     finally:
         service.close()
+
+
+@pytest.mark.asyncio
+async def test_migrations_are_repeatable_and_add_local_auth_tables(tmp_path):
+    from app.database import Database
+
+    path = tmp_path / "migration.db"
+    first = Database(path)
+    await first.initialize()
+    version_rows = await first.fetchall("SELECT version FROM schema_migrations")
+    versions = {row["version"] for row in version_rows}
+    assert "001_initial" in versions
+    assert "004_local_auth" in versions
+    tables = {
+        row["name"]
+        for row in await first.fetchall(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )
+    }
+    assert {"dashboard_users", "dashboard_sessions"}.issubset(tables)
+    await first.close()
+
+    second = Database(path)
+    await second.initialize()
+    assert {
+        row["version"] for row in await second.fetchall("SELECT version FROM schema_migrations")
+    } == versions
+    await second.close()

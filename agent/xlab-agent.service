@@ -10,6 +10,7 @@ User=xlab-agent
 Group=xlab-agent
 WorkingDirectory=/opt/xlab-agent
 Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/opt/xlab-agent
 ExecStart=/opt/xlab-agent/venv/bin/python -m xlab_agent run --config /etc/xlab-agent/config.yaml
 Restart=always
 RestartSec=5

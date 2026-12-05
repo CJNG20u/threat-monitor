@@ -19,10 +19,10 @@ async function enableDemoMode(page: import('@playwright/test').Page) {
   );
 }
 
-test('production mode shows an explicit disconnected state and no simulated telemetry', async ({ page }) => {
+test('production mode fails closed when authentication is unavailable', async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'FastAPI Backend Unreachable' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Authentication required' })).toBeVisible();
   await expect(page.getByText('Observed HTTP Requests')).toHaveCount(0);
   await expect(page.getByRole('img', { name: 'Interactive global cybersecurity threat map' })).toHaveCount(0);
 });

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy } from 'react';
+import AuthGate from './components/AuthGate';
 import { BrandLogo } from './components/BrandLogo';
 import { Layout } from './components/Layout';
 import { AppProvider, useApp } from './context/AppContext';
@@ -41,10 +42,12 @@ const ActivePageRouter: React.FC = () => {
 
 export default function App() {
   return (
-    <AppProvider>
-      <Layout>
-        <ActivePageRouter />
-      </Layout>
-    </AppProvider>
+    <AuthGate>
+      <AppProvider>
+        <Layout>
+          <ActivePageRouter />
+        </Layout>
+      </AppProvider>
+    </AuthGate>
   );
 }

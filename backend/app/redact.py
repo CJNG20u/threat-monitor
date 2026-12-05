@@ -13,9 +13,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 _MAX_SUMMARY = 600
 _SENSITIVE_KEYS = {
     "authorization", "auth", "cookie", "set-cookie", "password", "passwd",
-    "pwd", "secret", "token", "access_token", "refresh_token", "id_token",
+    "pwd", "secret", "token", "access_token", "refresh_token", "id_token", "xlab_session",
     "api_key", "apikey", "api-key", "key", "session", "sessionid",
-    "session_id", "csrf", "xsrf", "client_secret", "private_key",
+    "session_id", "csrf", "csrf_token", "xsrf", "client_secret", "private_key",
     "signature", "sig", "code", "otp", "subject", "serial", "serial_number",
     "client_certificate_subject", "client_certificate_serial", "certificate_subject",
     "certificate_serial", "jwt", "cookie_value", "set_cookie",
@@ -37,7 +37,7 @@ _HEADER_PATTERNS = [
 
 _KV_PATTERN = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|access_token|refresh_token|"
-    r"api_key|apikey|session|sessionid|csrf|xsrf|client_secret|signature|sig|"
+    r"api_key|apikey|session|sessionid|csrf|csrf_token|xsrf|client_secret|signature|sig|"
     r"subject|serial|serial_number|client_certificate_subject|client_certificate_serial|"
     r"certificate_subject|certificate_serial|jwt)"
     r"\s*([=:])\s*([^\s&,;\"'}]+)"

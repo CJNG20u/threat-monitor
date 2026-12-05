@@ -42,6 +42,24 @@ describe('ThreatMonitorApi production mode', () => {
     await expect(api.getServers()).rejects.toBeInstanceOf(BackendUnavailableError);
   });
 
+  it('sends the local-session CSRF header on mutating requests', async () => {
+    sessionStorage.setItem('xlab_csrf', 'csrf-fixture');
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ...DEFAULT_SETTINGS }), { status: 200 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new ThreatMonitorApi(liveSettings());
+    await api.saveSettings({ ...DEFAULT_SETTINGS });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/settings',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-fixture' }),
+      })
+    );
+    sessionStorage.removeItem('xlab_csrf');
+  });
+
   it('uses the backend payload for same-origin requests', async () => {
     const payload = { generatedAt: '2026-01-01T00:00:00Z', stats: {}, topCountries: [] };
     const fetchMock = vi.fn().mockResolvedValue(
