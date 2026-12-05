@@ -98,6 +98,7 @@ export interface SecurityEvent {
   authMethod?: 'publickey' | 'password' | 'keyboard-interactive' | 'mtls-cert';
   firewallEngine?: 'ufw' | 'nftables' | 'iptables' | 'netfilter';
   networkInterface?: string;
+  policyReason?: string;
   ruleId?: string;
   userAgent?: string;
   rawLogSummary: string;
@@ -138,7 +139,13 @@ export interface OverviewData {
   topIsps: IspMetricItem[];
   telemetry?: Record<string, number>;
   telemetryAvailability?: {
-    mtls?: { available: boolean; configured: boolean; detail?: string };
+    mtls?: {
+      available: boolean;
+      success_available?: boolean;
+      rejection_available?: boolean;
+      configured: boolean;
+      detail?: string;
+    };
   };
 }
 
@@ -248,6 +255,7 @@ export interface CaddyAnalyticsData {
   responseTimeSeries: { label: string; p50: number; p95: number; p99: number }[];
   mtlsCategories?: DistributionItem[];
   mtlsMonitoringAvailable?: boolean;
+  mtlsSuccessMonitoringAvailable?: boolean;
   mtlsAvailabilityDetail?: string;
   suspiciousPatterns: {
     id: string;

@@ -207,7 +207,7 @@ export default function OverviewPage() {
             meta={STAT_META[key]}
             unavailable={
               key === 'rejectedMtlsConnections' &&
-              data.telemetryAvailability?.mtls?.available === false
+              data.telemetryAvailability?.mtls?.rejection_available === false
             }
           />
         ))}

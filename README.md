@@ -276,10 +276,16 @@ to the app. It must not proxy `/api/agent/*`.
 monitor.example.com {
     tls {
         client_auth {
-            mode require_and_verify
+            # Keep your existing mode/CRL/trust policy. verify_if_given is shown
+            # because PWA GET/HEAD exceptions must remain usable without a cert.
+            mode verify_if_given
             trust_pool file /etc/caddy/certs/xlab-ca.pem
         }
     }
+
+    # Boolean marker only; no certificate fingerprints/subjects are collected.
+    @client_cert expression {http.request.tls.client.subject} != ""
+    header @client_cert X-Xlab-Client-Authenticated "true"
 
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -318,8 +324,11 @@ Notes:
 - Bind the dashboard to the WireGuard address or loopback, never `0.0.0.0`.
 - HSTS belongs at Caddy; the app does not set it for HTTP listeners.
 
-See [docs/CADDY.md](docs/CADDY.md) for the trust boundary, peer discovery and
-firewall restrictions. A test-only Caddy fixture is available at
+See [docs/CADDY.md](docs/CADDY.md) for the complete privacy-safe Caddy filter,
+PWA GET/HEAD exception handling, CRL/geographic policy preservation, trusted-peer
+discovery and firewall restrictions. Enable `caddy_mtls_success_monitoring` and
+`caddy_mtls_rejection_monitoring` on the agent only after the marker/runtime
+logging is configured. A test-only Caddy fixture is available at
 `tests/integration/caddy_trust_test.sh`; it is not part of production.
 
 ## WireGuard networking and firewall rules
@@ -423,9 +432,11 @@ monitor.example.com {
 }
 ```
 
-Runtime JSON logs normally go to journald under `caddy.service`. The agent reads
-that unit by default. Do not enable debug/verbose logging unless needed; access
-logs already contain metadata, but not request bodies.
+For the privacy-safe filter that removes authorization/cookies, certificate
+subject/serial/fingerprint fields and all query parameters, use the exact
+configuration in [docs/CADDY.md](docs/CADDY.md). Runtime JSON logs normally go
+to journald under `caddy.service`; the agent reads that unit by default. Do not
+enable debug/verbose logging unless needed; request bodies are not collected.
 
 The parser extracts method/path/status/size/duration/protocol/TLS information,
 client-certificate evidence, 429 rate limiting, 401 authentication failures,

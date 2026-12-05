@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from ..redact import redact
-from .common import iso, make_event_id
+from .common import iso, make_event_id, valid_ip
 
 F2B_RE = re.compile(
     r"^(?P<ts>\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:,\d+)?)\s+"
@@ -46,6 +46,8 @@ def parse_fail2ban_line(
             return None
         timestamp = now or datetime.now(timezone.utc)
     source_ip = match.group("ip")
+    if not valid_ip(source_ip):
+        return None
     jail = match.group("jail").strip()
     action_word = match.group("action").lower()
     banned = action_word in {"ban", "restore ban"}

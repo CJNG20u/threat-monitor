@@ -139,6 +139,8 @@ options:
 | `heartbeat_interval_seconds` | Heartbeat interval (≥10) |
 | `queue_max_events` / `queue_max_bytes` | Bounded offline queue |
 | `max_quarantine_events` / `max_quarantine_bytes` | Bounded permanent-rejection quarantine |
+| `collectors.caddy_mtls_success_monitoring` | Explicit opt-in after Caddy boolean success marker is configured |
+| `collectors.caddy_mtls_rejection_monitoring` | Explicit opt-in after Caddy runtime certificate evidence is configured |
 | `max_event_bytes` | Local per-event size limit |
 | `initial_lookback_bytes` | Bounded historical import on first start |
 | `max_events_per_cycle` | Collection burst cap |

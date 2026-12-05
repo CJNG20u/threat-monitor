@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from ..redact import redact, sanitize
-from .common import iso, make_event_id, parse_syslog_time
+from .common import iso, make_event_id, parse_syslog_time, valid_ip
 
 KV_RE = re.compile(r"\b([A-Z][A-Z0-9_]*)=(\"[^\"]*\"|'[^']*'|\S+)")
 PREFIX_RE = re.compile(r"\[(UFW[^\]]*|IPTABLES[^\]]*|NFT[^\]]*)\]", re.IGNORECASE)
@@ -70,9 +70,9 @@ def parse_firewall_line(
     values = {key: _clean_value(value) for key, value in KV_RE.findall(line)}
     source_ip = values.get("SRC") or ""
     destination_ip = values.get("DST") or ""
-    if not source_ip or not IP_RE.match(source_ip):
+    if not source_ip or not valid_ip(source_ip):
         return None
-    if destination_ip and not IP_RE.match(destination_ip):
+    if destination_ip and not valid_ip(destination_ip):
         destination_ip = ""
     protocol = sanitize(values.get("PROTO"), 8).upper() or "TCP"
     if protocol == "ICMPV6":

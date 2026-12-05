@@ -161,15 +161,17 @@ async def _bucket_series(
 async def _mtls_availability(
     db: Database, source_counts: Optional[Dict[str, int]] = None
 ) -> Dict[str, Any]:
-    """Return whether mTLS-capable Caddy telemetry is actually present.
+    """Return explicit per-server mTLS instrumentation availability.
 
-    A configured-but-inactive collector is unavailable. A collector that is
-    active with zero failures is available and should display zero, not
-    "No telemetry". Existing stored Caddy/mTLS events are also evidence.
+    Ordinary Caddy HTTP events, generic collector health and stored events are
+    not proof that mTLS instrumentation exists. Availability requires an active
+    Caddy collector that explicitly reports the corresponding mTLS capability.
     """
-    rows = await db.fetchall("SELECT collector_status FROM servers")
-    configured = False
-    active = False
+    rows = await db.fetchall(
+        "SELECT id, collector_status FROM servers ORDER BY name"
+    )
+    success_servers: List[str] = []
+    rejection_servers: List[str] = []
     details: List[str] = []
     for row in rows:
         try:
@@ -178,29 +180,43 @@ async def _mtls_availability(
             statuses = {}
         if not isinstance(statuses, dict):
             continue
-        for name in ("caddy_access", "caddy_runtime"):
-            item = statuses.get(name)
-            if not isinstance(item, dict) or not item.get("configured"):
-                continue
-            configured = True
-            if item.get("active"):
-                active = True
-            elif item.get("detail"):
-                details.append(str(item["detail"])[:160])
-    if configured:
-        return {
-            "available": active,
-            "configured": True,
-            "detail": "" if active else ("; ".join(sorted(set(details)))[:300] or "Caddy collector inactive"),
-        }
-    if source_counts and (
-        int(source_counts.get("mTLS", 0) or 0) + int(source_counts.get("Caddy", 0) or 0)
-    ) > 0:
-        return {"available": True, "configured": True, "detail": "Observed stored Caddy/mTLS events"}
+        access = statuses.get("caddy_access")
+        runtime = statuses.get("caddy_runtime")
+        success = bool(
+            isinstance(access, dict)
+            and access.get("configured")
+            and access.get("active")
+            and access.get("mtlsSuccessMonitoring")
+        )
+        rejection = bool(
+            isinstance(runtime, dict)
+            and runtime.get("configured")
+            and runtime.get("active")
+            and runtime.get("mtlsRejectionMonitoring")
+        )
+        if success:
+            success_servers.append(str(row["id"]))
+        elif isinstance(access, dict) and access.get("configured") and not access.get("active"):
+            details.append(str(access.get("detail") or "Caddy access collector inactive"))
+        if rejection:
+            rejection_servers.append(str(row["id"]))
+        elif isinstance(runtime, dict) and runtime.get("configured") and not runtime.get("active"):
+            details.append(str(runtime.get("detail") or "Caddy runtime collector inactive"))
+    available = bool(success_servers or rejection_servers)
+    detail = ""
+    if not available:
+        detail = (
+            "; ".join(sorted(set(details)))[:300]
+            or "No active server reports explicit mTLS success/rejection instrumentation"
+        )
     return {
-        "available": False,
-        "configured": False,
-        "detail": "No Caddy access/runtime collector has reported mTLS-capable telemetry",
+        "available": available,
+        "success_available": bool(success_servers),
+        "rejection_available": bool(rejection_servers),
+        "configured": bool(success_servers or rejection_servers),
+        "success_servers": success_servers,
+        "rejection_servers": rejection_servers,
+        "detail": detail,
     }
 
 
@@ -725,7 +741,7 @@ async def caddy_analytics(
     )
     s = dict(summary) if summary else {}
     mtls_row = await db.fetchone(
-        f"SELECT COUNT(*) AS c FROM events WHERE {where} AND source='mTLS' "
+        f"SELECT COUNT(*) AS c FROM events WHERE {where} "
         "AND classification LIKE 'mTLS %' AND action='blocked'",
         params,
     )
@@ -736,7 +752,7 @@ async def caddy_analytics(
     )
     mtls_category_rows = await db.fetchall(
         f"SELECT classification, COUNT(*) AS c FROM events WHERE {where_full} "
-        "AND source='mTLS' GROUP BY classification ORDER BY c DESC",
+        "AND classification LIKE 'mTLS %' GROUP BY classification ORDER BY c DESC",
         params_full,
     )
     denied = int(s.get("denied", 0) or 0)
@@ -931,7 +947,8 @@ async def caddy_analytics(
             }
             for row in mtls_category_rows
         ],
-        "mtlsMonitoringAvailable": bool(mtls_available["available"]),
+        "mtlsMonitoringAvailable": bool(mtls_available["rejection_available"]),
+        "mtlsSuccessMonitoringAvailable": bool(mtls_available["success_available"]),
         "mtlsAvailabilityDetail": mtls_available.get("detail", ""),
         "recentRequests": recent,
     }

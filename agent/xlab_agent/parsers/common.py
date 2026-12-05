@@ -64,6 +64,14 @@ def iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def valid_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(str(value).strip().strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
 def is_public_ip(value: str) -> bool:
     try:
         address = ipaddress.ip_address(value)

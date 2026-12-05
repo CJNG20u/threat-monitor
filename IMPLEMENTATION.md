@@ -131,10 +131,25 @@ Verification additions:
 
 | Check | Result |
 | --- | --- |
-| Backend tests | 33 passed |
-| Agent tests | 23 passed |
+| Backend tests | 36 passed |
+| Agent tests | 27 passed |
 | Frontend tests | 11 passed |
 | Caddy trust fixture | passed |
 | Single-container Docker health | passed |
 
 Remaining limitation: stock Caddy installations may not emit explicit CRL/revocation or hostname-authorization evidence. Such events remain unknown rather than being inferred.
+
+
+## Review Corrections (mTLS)
+
+- [x] mTLS availability now requires explicit per-server capability flags and active collectors; success and rejection monitoring are independent.
+- [x] Ordinary Caddy HTTP events cannot enable mTLS availability (2,000-event regression test).
+- [x] Generic certificate messages, CRL maintenance, signature verification and upstream/server certificate errors are no longer classified as client-certificate failures.
+- [x] Successful mTLS HTTP requests remain in Caddy request totals, domains, status codes and latency because access events stay `source=Caddy`.
+- [x] TLS handshake, HTTP-layer, hostname and geographic policy outcomes are distinguished through classification and `policy_reason`.
+- [x] HTTP 495/496 no longer assert missing/invalid certificate types.
+- [x] Source IP validation added to Caddy, firewall, SSH and Fail2Ban parsers.
+- [x] Encoded path tokens, malformed structured fields and runtime token leakage are regression-tested.
+- [x] Caddy boolean certificate-authentication marker and privacy-safe filter configuration documented.
+
+Verification: backend **36 passed**, agent **27 passed**, frontend **11 passed**, Playwright **4 passed / 1 screenshot-generation skipped**, Caddy fixture and single-container Docker health passed.

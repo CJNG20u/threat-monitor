@@ -55,6 +55,8 @@ export default function CaddyAnalyticsPage() {
   }
 
   const p = settings.privacyMode;
+  const mtlsAnyAvailable =
+    data.mtlsMonitoringAvailable === true || data.mtlsSuccessMonitoringAvailable === true;
   const s = data.summary;
 
   return (
@@ -123,12 +125,18 @@ export default function CaddyAnalyticsPage() {
             mTLS Event Categories
           </h3>
           <span className="text-[11px] text-slate-500">
-            {data.mtlsMonitoringAvailable === false ? 'No telemetry' : 'Active monitoring'}
+            {mtlsAnyAvailable ? 'Active monitoring' : 'No telemetry'}
+            {mtlsAnyAvailable && data.mtlsMonitoringAvailable === false
+              ? ' · rejection monitoring unavailable'
+              : ''}
+            {mtlsAnyAvailable && data.mtlsSuccessMonitoringAvailable === false
+              ? ' · success monitoring unavailable'
+              : ''}
           </span>
         </div>
-        {data.mtlsMonitoringAvailable === false ? (
+        {!mtlsAnyAvailable ? (
           <p className="text-xs text-amber-600 dark:text-amber-400">
-            No Caddy mTLS telemetry is available. {data.mtlsAvailabilityDetail || 'Enable the Caddy access/runtime collector to distinguish zero failures from unavailable monitoring.'}
+            No explicit Caddy mTLS instrumentation has reported health. {data.mtlsAvailabilityDetail || 'Enable the documented Caddy boolean marker/runtime logging and mTLS capability flags to distinguish zero failures from unavailable monitoring.'}
           </p>
         ) : (data.mtlsCategories || []).length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">

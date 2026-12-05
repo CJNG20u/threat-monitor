@@ -326,4 +326,10 @@ def collector_health(
             grouped[name]["last_event_at"] = datetime.fromtimestamp(
                 last_event[name], tz=timezone.utc
             ).isoformat().replace("+00:00", "Z")
+    grouped["caddy_access"]["mtls_success_monitoring"] = bool(
+        config.collectors.caddy_mtls_success_monitoring
+    )
+    grouped["caddy_runtime"]["mtls_rejection_monitoring"] = bool(
+        config.collectors.caddy_mtls_rejection_monitoring
+    )
     return grouped

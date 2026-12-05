@@ -949,6 +949,7 @@ export function buildMockCaddyAnalytics(
       { name: 'mTLS hostname mismatch', value: Math.max(0, Math.round(deniedRequests * 0.018)), color: '#f97316' },
     ],
     mtlsMonitoringAvailable: true,
+    mtlsSuccessMonitoringAvailable: true,
     suspiciousPatterns: [
       { id: 'sp-1', pattern: 'Dotfile & secret discovery (/.env, /.git/config)', category: 'Credential Probe', hits: Math.max(12, Math.round(deniedRequests * 0.21)), uniqueIps: Math.max(4, Math.round(284 * scale)), samplePath: '/.env', actionTaken: '403 Policy Drop' },
       { id: 'sp-2', pattern: 'Path traversal sequence (../, %2e%2e/)', category: 'Directory Traversal', hits: Math.max(8, Math.round(deniedRequests * 0.14)), uniqueIps: Math.max(3, Math.round(142 * scale)), samplePath: '/cgi-bin/.%2e/.%2e/etc/passwd', actionTaken: '403 Blocked' },

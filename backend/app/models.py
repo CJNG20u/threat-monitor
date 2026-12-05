@@ -234,6 +234,8 @@ class CollectorHealth(BaseModel):
     active: bool = False
     detail: str = Field(default="", max_length=256)
     last_event_at: Optional[Any] = None
+    mtls_success_monitoring: bool = False
+    mtls_rejection_monitoring: bool = False
 
     @field_validator("last_event_at")
     @classmethod

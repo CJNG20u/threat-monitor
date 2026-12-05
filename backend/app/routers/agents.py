@@ -186,19 +186,19 @@ async def ingest_events(
     for item in valid:
         row_id = str(item["row"]["id"])
         if row_id in accepted_ids:
-            status = "accepted"
+            event_status = "accepted"
             error = None
         elif row_id in duplicate_ids:
-            status = "duplicate"
+            event_status = "duplicate"
             error = None
         else:
-            status = "rejected"
+            event_status = "rejected"
             error = "event was not stored"
         results.append(
             {
                 "index": item["index"],
                 "event_id": item["event_id"],
-                "status": status,
+                "status": event_status,
                 "error": error,
             }
         )
@@ -238,6 +238,8 @@ async def heartbeat(
                 if collector.last_event_at is not None
                 else None
             ),
+            "mtlsSuccessMonitoring": collector.mtls_success_monitoring,
+            "mtlsRejectionMonitoring": collector.mtls_rejection_monitoring,
         }
         for name, collector in payload.collectors.items()
     }

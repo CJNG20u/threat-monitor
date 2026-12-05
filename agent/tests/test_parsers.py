@@ -94,9 +94,15 @@ def test_caddy_mtls_certificate_and_runtime():
     line = json.loads(caddy_line())
     line["request"]["tls"]["client_certificate_fingerprint"] = "ABC123"
     event = parse_access_line(json.dumps(line), "file:1:0")
+    assert event["classification"] == "Allowed connection"
+    assert event.get("auth_method") is None
+    line["resp_headers"] = {"X-Xlab-Client-Authenticated": ["true"]}
+    event = parse_access_line(json.dumps(line), "file:1:0")
     assert event["classification"] == "mTLS authentication success"
     assert event["auth_method"] == "mtls-cert"
     assert event["auth_outcome"] == "success"
+    assert event["source"] == "Caddy"
+    assert event["policy_reason"] == "http_access_mtls_marker"
     runtime = json.dumps({
         "level": "error",
         "ts": 1764850000.0,
@@ -116,13 +122,21 @@ def test_caddy_mtls_certificate_and_runtime():
     assert tls["action"] == "info"
 
 
+def test_nonstandard_495_496_do_not_assert_certificate_failure_type():
+    for status in (495, 496):
+        event = parse_access_line(caddy_line(status=status), f"file:1:{status}")
+        assert event["classification"] == "HTTP request denied"
+        assert event["policy_reason"] == "http_status_unverified"
+        assert event.get("auth_method") is None
+
+
 def test_caddy_mtls_failure_taxonomy_and_privacy():
     cases = [
         ("client didn't provide a certificate", "mTLS certificate missing"),
-        ("x509: certificate has expired or is not yet valid", "mTLS certificate expired"),
-        ("certificate revoked by CRL", "mTLS certificate revoked"),
-        ("x509: certificate is valid for a.example, not b.example", "mTLS hostname mismatch"),
-        ("x509: certificate signed by unknown authority", "mTLS certificate invalid"),
+        ("client certificate has expired or is not yet valid", "mTLS certificate expired"),
+        ("client certificate revoked by CRL", "mTLS certificate revoked"),
+        ("client certificate is valid for a.example, not b.example", "mTLS hostname mismatch"),
+        ("client certificate signed by unknown authority", "mTLS certificate invalid"),
         ("client certificate verified", "mTLS authentication success"),
     ]
     for index, (message, classification) in enumerate(cases):
@@ -137,9 +151,31 @@ def test_caddy_mtls_failure_taxonomy_and_privacy():
         assert event is not None
         assert event["classification"] == classification
         assert "raw journal message withheld" in event["raw_log_summary"]
+        assert event["policy_reason"] == "tls_handshake"
         assert message not in event["raw_log_summary"]
         assert "authorization" not in event["raw_log_summary"].lower()
         assert "eyJ" not in event["raw_log_summary"]
+
+
+def test_certificate_maintenance_and_upstream_errors_are_not_mtls():
+    for message in (
+        "CRL updated successfully",
+        "client certificate CRL check failed",
+        "certificate renewal completed",
+        "signature verified for upstream server certificate",
+        "upstream server certificate expired",
+        "x509: certificate has expired or is not yet valid",
+    ):
+        event = parse_runtime_line(
+            json.dumps({
+                "level": "error",
+                "ts": 1764850000.0,
+                "msg": f"http: TLS handshake error from 203.0.113.9:5000: {message}",
+            }),
+            "journal:caddy:maintenance",
+        )
+        assert event is not None
+        assert event["classification"] == "TLS handshake failure"
 
 
 def test_caddy_access_summary_excludes_sensitive_certificate_and_query_data():
@@ -154,6 +190,44 @@ def test_caddy_access_summary_excludes_sensitive_certificate_and_query_data():
     for secret in ("secret-jwt", "DEADBEEF1234", "CN=private-client", "secret-cookie", "eyJ"):
         assert secret not in event["raw_log_summary"]
         assert secret not in str(event)
+
+
+def test_caddy_encoded_path_tokens_and_malformed_fields_are_safe():
+    line = json.loads(caddy_line())
+    line["request"]["uri"] = "/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature"
+    event = parse_access_line(json.dumps(line), "file:1:0")
+    assert event["http_path"] == "/[REDACTED]"
+    from urllib.parse import quote
+    encoded = quote("/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature", safe="")
+    line["request"]["uri"] = encoded
+    event = parse_access_line(json.dumps(line), "file:1:1")
+    assert event["http_path"] == "/[REDACTED]"
+    malformed = json.loads(caddy_line())
+    malformed["request"]["remote_ip"] = "not-an-ip"
+    assert parse_access_line(json.dumps(malformed), "file:1:2") is None
+    runtime = json.dumps({
+        "level": "error",
+        "ts": 1764850000.0,
+        "msg": "http: TLS handshake error from not-an-ip:5000: client didn't provide a certificate",
+    })
+    assert parse_runtime_line(runtime, "journal:caddy:bad") is None
+    assert parse_runtime_line('[1,2,3]', "journal:caddy:array") is None
+    assert parse_access_line('{"request": []}', "file:1:3") is None
+    assert parse_runtime_line('{"request": [], "msg": 12345}', "journal:caddy:num") is None
+
+
+def test_caddy_runtime_message_tokens_never_reach_event():
+    token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature"
+    event = parse_runtime_line(
+        json.dumps({
+            "level": "error",
+            "ts": 1764850000.0,
+            "msg": f"http: TLS handshake error from 203.0.113.9:5000: client didn't provide a certificate {token}",
+        }),
+        "journal:caddy:token",
+    )
+    assert event is not None
+    assert token not in str(event)
 
 
 def test_caddy_reverse_proxy_failure_and_explicit_geo_evidence():

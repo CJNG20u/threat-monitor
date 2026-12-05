@@ -6,7 +6,7 @@ import hashlib
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .geoip import GeoIPService
 from .models import AgentEventIn, CLASSIFICATION_ACTION, timestamp_limits
@@ -45,7 +45,7 @@ def _clean_domain(value: Optional[str]) -> Optional[str]:
     return text or None
 
 
-_PATH_TOKEN_RE = re.compile(r"\b(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9_-]{40,})\b")
+_PATH_TOKEN_RE = re.compile(r"\b(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9_-]{24,})\b")
 
 
 def _clean_path(value: Optional[str]) -> Optional[str]:
@@ -55,6 +55,9 @@ def _clean_path(value: Optional[str]) -> Optional[str]:
         path = urlsplit(value).path or "/"
     except ValueError:
         path = "/"
+    decoded = unquote(path)
+    if _PATH_TOKEN_RE.search(decoded):
+        return "/[REDACTED]"
     path = _PATH_TOKEN_RE.sub("[REDACTED]", path)
     return path[:2048]
 

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from ..redact import redact, sanitize
-from .common import iso, make_event_id, parse_syslog_time
+from .common import iso, make_event_id, parse_syslog_time, valid_ip
 
 FROM_RE = re.compile(
     r"\bfrom\s+(?P<ip>\[?[0-9a-fA-F:.]+\]?)(?:\s+port\s+(?P<port>\d+))?",
@@ -64,6 +64,8 @@ def parse_ssh_line(
     match = FAILED_RE.search(line)
     if match:
         source_ip = match.group("ip").strip("[]")
+        if not valid_ip(source_ip):
+            return None
         username = sanitize(match.group("user"), 256)
         method = _method(match.group("method"))
         dedupe = f"ssh-fail:{source_ip}:{username}:{method}:{timestamp.strftime('%Y-%m-%dT%H:%M:%S')}"
@@ -86,6 +88,8 @@ def parse_ssh_line(
     match = ACCEPTED_RE.search(line)
     if match:
         source_ip = match.group("ip").strip("[]")
+        if not valid_ip(source_ip):
+            return None
         username = sanitize(match.group("user"), 256)
         method = _method(match.group("method"))
         dedupe = f"ssh-ok:{source_ip}:{username}:{method}:{timestamp.strftime('%Y-%m-%dT%H:%M:%S')}"
@@ -107,6 +111,8 @@ def parse_ssh_line(
     match = MAX_ATTEMPTS_RE.search(line)
     if match:
         source_ip = match.group("ip").strip("[]")
+        if not valid_ip(source_ip):
+            return None
         username = sanitize(match.group("user"), 256)
         dedupe = f"ssh-max:{source_ip}:{username}:{timestamp.strftime('%Y-%m-%dT%H:%M:%S')}"
         return {
@@ -129,6 +135,8 @@ def parse_ssh_line(
         user_match = re.search(r"user=(\S+)", line)
         if ip_match:
             source_ip = ip_match.group(1)
+            if not valid_ip(source_ip):
+                return None
             username = sanitize(user_match.group(1), 256) if user_match else None
             dedupe = f"ssh-pam:{source_ip}:{username}:{timestamp.strftime('%Y-%m-%dT%H:%M:%S')}"
             return {
@@ -149,6 +157,8 @@ def parse_ssh_line(
     match = CONNECTION_RE.search(line)
     if match:
         source_ip = match.group("ip").strip("[]")
+        if not valid_ip(source_ip):
+            return None
         username = sanitize(match.group("user"), 256) if match.group("user") else None
         dedupe = f"ssh-conn:{source_ip}:{username}:{timestamp.strftime('%Y-%m-%dT%H:%M:%S')}"
         return {

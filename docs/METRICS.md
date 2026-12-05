@@ -33,7 +33,7 @@ source. Collector availability is shown separately on the VPS page.
 - **Unique visitors** — distinct Caddy source IPs.
 - **Auth failures** — Caddy events with explicit `auth_outcome` failure/denied
   or HTTP 401.
-- **mTLS rejections** — explicit mTLS certificate-failure events in the window. Successful client certificate events and certificate failure categories are shown separately. The Caddy page displays `No telemetry` when the Caddy collector is unavailable, distinct from active monitoring with zero failures.
+- **mTLS rejections** — explicit mTLS certificate-failure events in the window. Successful client certificate events and certificate failure categories are shown separately. The Caddy page displays `No telemetry` when the Caddy collector is unavailable or when the agent has not explicitly enabled the relevant mTLS capability flag, distinct from active monitoring with zero failures. Success monitoring and rejection monitoring are reported independently. Ordinary HTTP events do not make mTLS telemetry “available.”
 - **Country restrictions** — only events explicitly classified as country
   restrictions from reliable evidence; a 403 is not automatically counted.
 - **Average/P95** — actual recorded `response_time_ms` values (P95 uses ordered

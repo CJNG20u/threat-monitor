@@ -100,8 +100,10 @@ async def test_caddy_sensitive_fields_are_redacted_and_queries_stripped(client):
     server = await create_server(client)
     token = (await enroll(client, server))["agent_token"]
     secret = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature"
+    from urllib.parse import quote
+    encoded_path = quote(f"/reset/{secret}", safe="")
     event = event_payload(
-        http_path=f"/callback?access_token={secret}&q=value",
+        http_path=encoded_path,
         raw_log_summary=(
             f"client_certificate_subject=CN=private-client client_certificate_serial=DEADBEEF "
             f"Cookie: session=secret-cookie Authorization: Bearer {secret}"
@@ -110,7 +112,7 @@ async def test_caddy_sensitive_fields_are_redacted_and_queries_stripped(client):
     )
     assert (await ingest(client, token, [event]))["json"]["accepted"] == 1
     stored = (await client.get("/api/events?range=24h")).json()[0]
-    assert stored["httpPath"] == "/callback"
+    assert stored["httpPath"] == "/[REDACTED]"
     for value in (secret, "private-client", "DEADBEEF", "secret-cookie"):
         assert value not in stored["rawLogSummary"]
 
@@ -483,10 +485,37 @@ async def test_rate_limiter_expires_and_bounds_identities():
     assert limiter.tracked_keys <= 2
 
 
+async def mtls_heartbeat(client, token, success: bool, rejection: bool):
+    response = await client.post(
+        "/api/agent/heartbeat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "agent_version": "1.0.0",
+            "services": {"caddy": "active"},
+            "collectors": {
+                "caddy_access": {
+                    "configured": True,
+                    "active": True,
+                    "detail": "",
+                    "mtls_success_monitoring": success,
+                },
+                "caddy_runtime": {
+                    "configured": True,
+                    "active": True,
+                    "detail": "",
+                    "mtls_rejection_monitoring": rejection,
+                },
+            },
+        },
+    )
+    assert response.status_code == 200
+
+
 @pytest.mark.asyncio
 async def test_mtls_categories_and_unavailable_state(client):
     server = await create_server(client)
     token = (await enroll(client, server))["agent_token"]
+    await mtls_heartbeat(client, token, success=True, rejection=True)
     categories = [
         "mTLS authentication success",
         "mTLS certificate missing",
@@ -517,6 +546,7 @@ async def test_mtls_categories_and_unavailable_state(client):
     assert overview["telemetryAvailability"]["mtls"]["available"] is True
     caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
     assert caddy["mtlsMonitoringAvailable"] is True
+    assert caddy["mtlsSuccessMonitoringAvailable"] is True
     names = {item["name"] for item in caddy["mtlsCategories"]}
     assert set(categories) == names
 
@@ -526,5 +556,73 @@ async def test_mtls_unavailable_state_is_distinct_from_zero(client):
     overview = (await client.get("/api/overview?range=24h")).json()
     assert overview["stats"]["rejectedMtlsConnections"]["value"] == 0
     assert overview["telemetryAvailability"]["mtls"]["available"] is False
+    assert overview["telemetryAvailability"]["mtls"]["rejection_available"] is False
     caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["mtlsMonitoringAvailable"] is False
+
+
+@pytest.mark.asyncio
+async def test_mtls_success_and_rejection_monitoring_are_independent(client):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    await mtls_heartbeat(client, token, success=True, rejection=False)
+    overview = (await client.get("/api/overview?range=24h")).json()
+    availability = overview["telemetryAvailability"]["mtls"]
+    assert availability["success_available"] is True
+    assert availability["rejection_available"] is False
+    assert availability["available"] is True
+    caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["mtlsSuccessMonitoringAvailable"] is True
+    assert caddy["mtlsMonitoringAvailable"] is False
+
+
+@pytest.mark.asyncio
+async def test_successful_mtls_http_request_remains_in_caddy_totals(client):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    await mtls_heartbeat(client, token, success=True, rejection=True)
+    event = event_payload(
+        source="Caddy",
+        classification="mTLS authentication success",
+        http_status=200,
+        domain="secure.example.test",
+        response_time_ms=42.5,
+        auth_method="mtls-cert",
+        dedupe_key="mtls-success-http",
+    )
+    assert (await ingest(client, token, [event]))["json"]["accepted"] == 1
+    overview = (await client.get("/api/overview?range=24h")).json()
+    assert overview["stats"]["totalRequests"]["value"] == 1
+    assert overview["stats"]["allowedConnections"]["value"] == 1
+    caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["summary"]["totalRequests"] == 1
+    assert caddy["summary"]["avgResponseTimeMs"] == 42.5
+    assert caddy["topDomains"][0]["domain"] == "secure.example.test"
+    assert caddy["statusCodes"][0]["name"] == "2xx OK"
+    assert {item["name"] for item in caddy["mtlsCategories"]} == {"mTLS authentication success"}
+
+
+@pytest.mark.asyncio
+async def test_thousands_of_ordinary_caddy_events_do_not_enable_mtls(client):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    await mtls_heartbeat(client, token, success=False, rejection=False)
+    events = [
+        event_payload(
+            classification="Allowed connection",
+            source_ip=f"203.0.113.{(index % 200) + 1}",
+            dedupe_key=f"ordinary-{index}",
+        )
+        for index in range(2000)
+    ]
+    for start in range(0, len(events), 25):
+        batch = events[start : start + 25]
+        result = await ingest(client, token, batch)
+        assert result["status"] == 200
+        assert result["json"]["accepted"] == len(batch)
+    overview = (await client.get("/api/overview?range=24h")).json()
+    assert overview["telemetry"]["Caddy"] == 2000
+    assert overview["telemetryAvailability"]["mtls"]["available"] is False
+    caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["summary"]["totalRequests"] == 2000
     assert caddy["mtlsMonitoringAvailable"] is False

@@ -56,6 +56,11 @@ collectors:
   # Caddy runtime JSON logs written to a file (optional).
   caddy_runtime_files: []
 
+  # Explicit mTLS instrumentation opt-in. Only enable after the documented
+  # Caddy boolean marker/runtime logging is configured and verified.
+  caddy_mtls_success_monitoring: false
+  caddy_mtls_rejection_monitoring: false
+
   # Linux firewall logs. UFW logs to /var/log/ufw.log by default.
   # For nftables/iptables kernel logs, prefer journald firewall_units: ["kernel"].
   firewall_files:
