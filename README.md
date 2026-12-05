@@ -1,104 +1,66 @@
-<p align="center">
-  <img src="public/icon.svg" alt="xLab Threat Monitor logo" width="96" height="96" />
-</p>
-
 <h1 align="center">xLab Threat Monitor</h1>
 
-<p align="center"><strong>See the traffic. Understand the threat.</strong></p>
-
 <p align="center">
-  Self-hosted cybersecurity telemetry for Caddy, Linux firewalls, SSH and
-  optional Fail2Ban across multiple VPS servers.
+  <img src="public/icon.svg" width="128" alt="xLab Threat Monitor logo">
 </p>
 
----
+<p align="center"><b>See the traffic. Understand the threat.</b></p>
 
-xLab Threat Monitor is a single-container, self-hosted platform: FastAPI serves
-the approved React PWA, REST API, WebSocket stream and health endpoints. A
-separate private listener accepts agent telemetry. Standalone local
-administrator authentication is built in; an authenticating reverse proxy is
-optional, not required.
+<p align="center">
+  <a href="https://github.com/CJNG20u/threat-monitor/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/CJNG20u/threat-monitor/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/CJNG20u/threat-monitor/actions/workflows/security.yml"><img alt="Security scanning" src="https://github.com/CJNG20u/threat-monitor/actions/workflows/security.yml/badge.svg"></a>
+</p>
 
-Runtime dependencies are local: SQLite, optional MaxMind GeoLite2 databases and a
-read-only Python agent. No paid APIs, cloud databases, external telemetry or AI
-services are required at runtime. Caddy, WireGuard, Proxmox, Cloudflare and mTLS
-are optional deployment choices.
+<p align="center"><a href="#why-xlab-threat-monitor">Why xLab Threat Monitor?</a> · <a href="#features">Features</a> · <a href="#architecture">Architecture</a> · <a href="#install">Install</a> · <a href="#vps-agent-installation">Agents</a> · <a href="#upgrade">Upgrade</a> · <a href="#uninstall">Uninstall</a></p>
 
-Start here: [QUICKSTART.md](QUICKSTART.md). Security policy:
-[SECURITY.md](SECURITY.md). Release readiness and limitations:
-[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md).
+xLab Threat Monitor brings your VPS security logs into one self-hosted dashboard. See incoming HTTP requests, firewall blocks, SSH activity and certificate authentication on a live world map. Run the dashboard in a single Docker container and install a lightweight, read-only agent on each monitored server.
 
-## Contents
-
-- [Quickstart](QUICKSTART.md)
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [Architecture](#architecture)
-- [Security trust boundary](#security-trust-boundary)
-- [Requirements](#requirements)
-- [Deployment checklist](#deployment-checklist)
-- [Docker deployment](#docker-deployment)
-- [Proxmox LXC installation](#proxmox-lxc-installation)
-- [Secret generation and configuration](#secret-generation-and-configuration)
-- [External Caddy integration](#external-caddy-integration)
-- [WireGuard networking and firewall rules](#wireguard-networking-and-firewall-rules)
-- [VPS agent installation](#vps-agent-installation)
-- [Agent upgrades](#agent-upgrades)
-- [Caddy log configuration](#caddy-log-configuration)
-- [Firewall logging configuration](#firewall-logging-configuration)
-- [SSH monitoring](#ssh-monitoring)
-- [GeoLite2 setup and updates](#geolite2-setup-and-updates)
-- [Database, retention and storage](#database-retention-and-storage)
-- [Backup and restore](#backup-and-restore)
-- [Upgrades](#upgrades)
-- [Troubleshooting](#troubleshooting)
-- [Security limitations](#security-limitations)
-- [Uninstallation](#uninstallation)
-- [Development and tests](#development-and-tests)
-- [Security policy](SECURITY.md)
-- [Upgrade guide](docs/UPGRADING.md)
-- [Performance notes](docs/PERFORMANCE.md)
-- [Contributing](CONTRIBUTING.md)
-- [License proposal](LICENSING.md)
-
-## Features
-
-- Preserved approved dashboard design: dark SOC palette, all pages, navigation,
-  animated world map, geographic boundaries, arcs, heatmaps, charts, privacy
-  mode, responsive mobile layout and installable PWA.
-- Real events from Caddy JSON access/runtime logs, UFW/nftables/iptables/kernel
-  firewall logs, SSH auth logs and optional Fail2Ban.
-- Conservative classification: 403 is not automatically a country restriction,
-  404 is not automatically an attack, 200 is not authentication and generic TLS
-  errors are not mTLS rejections.
-- Multiple VPS servers with independent agent credentials, enrollment, rotation,
-  revocation, heartbeat resources and collector health.
-- Local GeoIP enrichment with Country, City and ASN databases, IPv4/IPv6 handling,
-  unknown-location handling and no invented coordinates.
-- SQLite WAL storage with indexed queries, batched writes, retention, bounded
-  maintenance and storage status.
-- Standalone local administrator login with scrypt password hashing, opaque
-  server-side sessions, CSRF protection, login rate limiting and logout/password
-  change. Optional trusted reverse-proxy identity mode remains available.
-- Isolated dashboard and agent listeners: the public dashboard listener returns
-  404 for `/api/agent/*`; the private agent listener serves only agent/health
-  routes.
-- Authenticated WebSocket streaming with origin validation, bounded queues,
-  slow-client handling, heartbeats and reconnect resync.
-- Single non-root application container serving the PWA, API, WebSocket and
-  health endpoints. The dashboard port is private by default.
-- Explicit demonstration mode; simulated data is never sent to or stored by the
-  backend.
-
-See [docs/METRICS.md](docs/METRICS.md) for metric definitions.
+No paid runtime APIs, cloud database or external telemetry service required. Local administrator login is built in; Caddy, mTLS, WireGuard and Proxmox are optional deployment choices.
 
 ## Screenshots
 
-Screenshots use clearly labeled demonstration data.
+The following screenshots show demonstration data, not live incidents.
 
-| Overview | Live map | VPS fleet |
-| --- | --- | --- |
-| ![Overview](docs/screenshots/overview.png) | ![Live map](docs/screenshots/threat-map.png) | ![VPS servers](docs/screenshots/servers.png) |
+![Overview](docs/screenshots/overview.png)
+
+| Live threat map | VPS servers |
+| --- | --- |
+| ![Live map](docs/screenshots/threat-map.png) | ![VPS servers](docs/screenshots/servers.png) |
+
+## Why xLab Threat Monitor?
+
+- **See your infrastructure in one place.** Follow observed security events across multiple VPS servers without switching between log files.
+- **Keep your data at home.** SQLite storage and optional local GeoLite2 enrichment keep telemetry under your control.
+- **Work with the security stack you already have.** Collect Caddy, Linux firewall, SSH and Fail2Ban logs without replacing existing security policies.
+- **Monitor without taking control.** Agents read configured logs, queue events offline and send them to the private ingestion endpoint; they do not execute remote commands or change firewall rules.
+- **Know what the numbers mean.** Observed requests and blocked events are not automatically confirmed attacks. Missing telemetry is distinct from zero events.
+
+## Features
+
+- 🌍 **Live Threat Map** — Geographic boundaries, animated arcs, heatmaps and local Country, City and ASN enrichment. Unknown locations are not invented.
+- 📊 **Overview and analytics** — HTTP requests, allowed and blocked events, source IPs, countries, authentication activity and time-series charts.
+- 🛡️ **Caddy and mTLS monitoring** — HTTP status, rate limits, proxy failures, successful certificate-authenticated requests and explicitly marked missing-certificate blocks. Optional runtime rejection monitoring is independent.
+- 🔥 **Firewall analytics** — Observed UFW, nftables, iptables and kernel log events.
+- 🔐 **SSH and Fail2Ban** — Authentication activity, suspicious patterns and optional ban telemetry.
+- 🖥️ **VPS fleet** — Independent agent enrollment, credentials, rotation, revocation, heartbeats and collector health.
+- 🔑 **Authentication** — Local administrator login with scrypt, server-side sessions, CSRF protection and rate limiting; optional trusted-proxy mode.
+- 🔒 **Private ingestion** — Separate dashboard and agent listeners, authenticated agent credentials and source allowlists.
+- ⚡ **Real-time updates** — Authenticated WebSocket streaming with origin validation, bounded queues and reconnect resync.
+- 💾 **Local storage** — SQLite WAL, batched writes, retention, storage monitoring and backup/restore tools.
+- 📱 **Installable PWA** — Responsive dark dashboard, privacy mode and explicit demonstration mode. Demo events never enter the backend.
+
+See [metric definitions](docs/METRICS.md) for how events are counted.
+
+## Documentation
+
+| Getting started | Operations and security |
+| --- | --- |
+| [Quickstart](QUICKSTART.md) | [Security policy](SECURITY.md) |
+| [Agent guide](docs/AGENT.md) | [Production readiness](PRODUCTION_READINESS.md) |
+| [Caddy integration](docs/CADDY.md) | [Operations](docs/OPERATIONS.md) |
+| [Log collection](docs/LOG_COLLECTION.md) | [Upgrade guide](docs/UPGRADING.md) |
+| [Architecture](docs/ARCHITECTURE.md) | [Performance](docs/PERFORMANCE.md) |
+| [Contributing](CONTRIBUTING.md) | [Licensing](LICENSING.md) |
 
 ## Architecture
 
@@ -195,7 +157,9 @@ Monitored VPS:
 - [ ] Configure Caddy/firewall/SSH log sources on each VPS.
 - [ ] Verify events, analytics, WebSockets, login/logout and privacy mode.
 
-## Docker deployment
+## Install
+
+### Docker deployment
 
 ```bash
 git clone https://github.com/CJNG20u/threat-monitor.git
@@ -303,6 +267,8 @@ Caddy remains outside this Compose stack. It terminates public TLS, requires
 client certificates, applies geographic policy and forwards only the dashboard
 to the app. It must not proxy `/api/agent/*`.
 
+The following is an integration excerpt, not a complete security policy. Do not deploy it as a standalone Caddyfile: retain your existing certificate enforcement, revocation, geographic restrictions and narrowly scoped PWA exceptions.
+
 ```caddyfile
 monitor.example.com {
     tls {
@@ -358,7 +324,7 @@ Notes:
   request. There is no anonymous fallback.
 - WebSocket upgrades work through `reverse_proxy` with no extra directive.
 - Set `TRUSTED_PROXY_ADDRESSES` to the exact source IP Caddy uses. If Caddy is
-  remote over WireGuard, that is Caddy's WireGuard address. If Caddy connects to
+  remote over WireGuard, use the actual TCP peer seen by the backend; routing or NAT may change it. If Caddy connects to
   a Docker-published loopback port on the same host, find the bridge gateway
   source in `docker compose logs app` and list that exact `/32`.
 - Bind the dashboard to the WireGuard address or loopback, never `0.0.0.0`.
@@ -394,7 +360,7 @@ nft add rule inet filter input ip saddr <MONITORING_WG_CIDR> tcp dport 8001 acce
 nft add rule inet filter input tcp dport 8001 drop
 ```
 
-Replace the example addresses with your actual private addresses. Do not expose
+These INPUT rules are illustrative for host listeners only. Docker-published ports can traverse forwarding chains instead; enforce equivalent restrictions in the Docker forwarding path or upstream firewall and test from an unauthorized host. Replace the example addresses with your actual private addresses. Do not expose
 `AGENT_PORT` through Caddy or the public firewall.
 
 ## VPS agent installation
@@ -452,7 +418,7 @@ Upgrade from a pinned repository revision or verified package, then re-run:
 ```bash
 git fetch --tags
 git checkout <pinned-release-tag>
-sudo ./agent/install.sh --server https://monitor.example.com \
+sudo ./agent/install.sh --server https://<private-agent-endpoint> \
   --enable-caddy --enable-firewall --enable-ssh
 sudo systemctl restart xlab-agent
 ```
@@ -486,7 +452,9 @@ The parser extracts method/path/status/size/duration/protocol/TLS information,
 client-certificate evidence, 429 rate limiting, 401 authentication failures,
 502/503/504 reverse-proxy failures and conservative suspicious path patterns. It
 only reports a country restriction when Caddy runtime evidence explicitly says a
-geographic policy denied the request. ### mTLS telemetry requirements
+geographic policy denied the request. 
+
+### mTLS telemetry requirements
 
 Successful client-certificate evidence comes from the top-level Caddy access-log
 marker `xlab_mtls_authenticated=true`; no certificate subject, fingerprint or
@@ -626,7 +594,7 @@ Back up these separately:
 The database contains hashed agent credentials, not plaintext tokens. Treat
 backups as sensitive security telemetry and encrypt them.
 
-## Upgrades
+## Upgrade
 
 ```bash
 git pull --ff-only
@@ -690,7 +658,7 @@ Caddy markers and a fresh agent heartbeat. Read
 See [docs/SECURITY.md](docs/SECURITY.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Uninstallation
+## Uninstall
 
 ```bash
 # VPS
@@ -699,8 +667,9 @@ sudo ./agent/uninstall.sh --purge  # remove config/queue/service account
 
 # Central host
 docker compose down
-docker volume rm threat-monitor_xlab-db
-rm -rf geoip/*.mmdb
+# Optional permanent data deletion (back up first):
+# docker volume rm threat-monitor_xlab-db
+# rm -f geoip/*.mmdb
 ```
 
 Uninstallation never changes Caddy, firewall or SSH configuration.
