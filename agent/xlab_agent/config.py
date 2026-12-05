@@ -34,6 +34,7 @@ class CollectorsConfig:
     caddy_access_files: List[str] = field(default_factory=lambda: ["/var/log/caddy/access.json"])
     caddy_runtime_files: List[str] = field(default_factory=list)
     caddy_mtls_success_monitoring: bool = False
+    caddy_mtls_missing_monitoring: bool = False
     caddy_mtls_rejection_monitoring: bool = False
     firewall_files: List[str] = field(default_factory=lambda: ["/var/log/ufw.log"])
     firewall_engine: str = "auto"
@@ -205,6 +206,9 @@ def load_config(path: str | Path) -> AgentConfig:
             caddy_runtime_files=_as_list(collectors_raw.get("caddy_runtime_files"), []),
             caddy_mtls_success_monitoring=bool(
                 collectors_raw.get("caddy_mtls_success_monitoring", False)
+            ),
+            caddy_mtls_missing_monitoring=bool(
+                collectors_raw.get("caddy_mtls_missing_monitoring", False)
             ),
             caddy_mtls_rejection_monitoring=bool(
                 collectors_raw.get("caddy_mtls_rejection_monitoring", False)

@@ -58,6 +58,9 @@ export default function CaddyAnalyticsPage() {
   const mtlsSuccessState =
     data.mtlsSuccessState ||
     (data.mtlsSuccessMonitoringAvailable === true ? 'active' : undefined);
+  const mtlsMissingState =
+    data.mtlsMissingState ||
+    (data.mtlsMissingMonitoringAvailable === true ? 'active' : undefined);
   const mtlsRejectionState =
     data.mtlsRejectionState ||
     (data.mtlsMonitoringAvailable === true || data.mtlsRejectionMonitoringAvailable === true
@@ -65,11 +68,13 @@ export default function CaddyAnalyticsPage() {
       : undefined);
   const mtlsSuccessActive =
     data.mtlsSuccessMonitoringAvailable === true || mtlsSuccessState === 'active';
+  const mtlsMissingActive =
+    data.mtlsMissingMonitoringAvailable === true || mtlsMissingState === 'active';
   const mtlsRejectionActive =
     data.mtlsMonitoringAvailable === true ||
     data.mtlsRejectionMonitoringAvailable === true ||
     mtlsRejectionState === 'active';
-  const mtlsAnyAvailable = mtlsSuccessActive || mtlsRejectionActive;
+  const mtlsAnyAvailable = mtlsSuccessActive || mtlsMissingActive || mtlsRejectionActive;
   const s = data.summary;
 
   return (
@@ -124,16 +129,14 @@ export default function CaddyAnalyticsPage() {
             accent: 'text-emerald-600 dark:text-emerald-400',
           },
           {
-            label: 'mTLS & Auth Rejects',
-            val: mtlsRejectionActive ? formatCompactNumber(s.mtlsRejections) : 'No telemetry',
+            label: 'Missing Client Certificate',
+            val: mtlsMissingActive ? formatCompactNumber(s.missingClientCertificates) : 'No telemetry',
             sub:
-              mtlsRejectionState === 'disabled'
-                ? 'Rejection monitoring disabled'
-                : mtlsRejectionState === 'unavailable'
-                ? 'Caddy runtime collector unavailable'
-                : mtlsRejectionActive
-                ? `${formatCompactNumber(s.authFailures)} HTTP auth fail`
-                : 'Rejection monitoring disabled',
+              mtlsMissingActive
+                ? 'Blocked requests'
+                : mtlsMissingState === 'unavailable'
+                ? 'Caddy access collector unavailable'
+                : 'Missing-certificate monitoring disabled',
             accent: 'text-red-500 dark:text-red-400',
           },
           { label: 'Response Time', val: `${s.avgResponseTimeMs} ms`, sub: `p95: ${s.p95ResponseTimeMs} ms`, accent: 'text-cyan-600 dark:text-cyan-400' },
@@ -158,6 +161,8 @@ export default function CaddyAnalyticsPage() {
             {mtlsAnyAvailable ? 'Active monitoring' : 'No telemetry'}
             {mtlsSuccessState === 'disabled' ? ' · success monitoring disabled' : ''}
             {mtlsSuccessState === 'unavailable' ? ' · success collector unavailable' : ''}
+            {mtlsMissingState === 'disabled' ? ' · missing-certificate monitoring disabled' : ''}
+            {mtlsMissingState === 'unavailable' ? ' · missing-certificate collector unavailable' : ''}
             {mtlsRejectionState === 'disabled' ? ' · rejection monitoring disabled' : ''}
             {mtlsRejectionState === 'unavailable' ? ' · rejection collector unavailable' : ''}
           </span>

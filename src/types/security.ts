@@ -25,6 +25,7 @@ export type EventClassification =
   | 'mTLS rejection'
   | 'mTLS authentication success'
   | 'mTLS certificate missing'
+  | 'mTLS missing client certificate'
   | 'mTLS certificate invalid'
   | 'mTLS certificate expired'
   | 'mTLS certificate revoked'
@@ -124,6 +125,7 @@ export interface OverviewData {
     uniqueSourceIps: StatMetric;
     countriesDetected: StatMetric;
     failedAuthAttempts: StatMetric;
+    missingClientCertificates: StatMetric;
     successfulMtlsAuthentications: StatMetric;
     rejectedMtlsConnections: StatMetric;
     onlineVpsServers: StatMetric;
@@ -143,12 +145,16 @@ export interface OverviewData {
     mtls?: {
       available: boolean;
       success_available?: boolean;
+      missing_available?: boolean;
       rejection_available?: boolean;
       success_state?: 'active' | 'disabled' | 'unavailable';
+      missing_state?: 'active' | 'disabled' | 'unavailable';
       rejection_state?: 'active' | 'disabled' | 'unavailable';
       success_configured?: boolean;
+      missing_configured?: boolean;
       rejection_configured?: boolean;
       success_detail?: string;
+      missing_detail?: string;
       rejection_detail?: string;
       configured: boolean;
       detail?: string;
@@ -249,6 +255,7 @@ export interface CaddyAnalyticsData {
     deniedRequests: number;
     uniqueVisitors: number;
     authFailures: number;
+    missingClientCertificates: number;
     successfulMtlsAuthentications: number;
     mtlsRejections: number;
     countryRestrictions: number;
@@ -264,10 +271,13 @@ export interface CaddyAnalyticsData {
   mtlsCategories?: DistributionItem[];
   mtlsMonitoringAvailable?: boolean;
   mtlsSuccessMonitoringAvailable?: boolean;
+  mtlsMissingMonitoringAvailable?: boolean;
   mtlsRejectionMonitoringAvailable?: boolean;
   mtlsSuccessState?: 'active' | 'disabled' | 'unavailable';
+  mtlsMissingState?: 'active' | 'disabled' | 'unavailable';
   mtlsRejectionState?: 'active' | 'disabled' | 'unavailable';
   mtlsSuccessDetail?: string;
+  mtlsMissingDetail?: string;
   mtlsRejectionDetail?: string;
   mtlsAvailabilityDetail?: string;
   suspiciousPatterns: {

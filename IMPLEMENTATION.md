@@ -76,8 +76,8 @@ Target: single-container FastAPI + React PWA behind the existing external Caddy.
 | `npm run lint` | pass |
 | `npm test` | 11 passed |
 | `npm run build` | pass; PWA generated |
-| `cd backend && python -m pytest` | 30 passed |
-| `cd agent && python -m pytest` | 20 passed |
+| `cd backend && python -m pytest` | 40 passed |
+| `cd agent && python -m pytest` | 30 passed |
 | Playwright browser suite | 4 passed, screenshot test skipped without `SCREENSHOTS=1` |
 | Temporary Caddy trust test | passed (`through_caddy=200`, `direct_spoof=403`) |
 | Single-container `docker compose build` | pass |
@@ -131,8 +131,8 @@ Verification additions:
 
 | Check | Result |
 | --- | --- |
-| Backend tests | 37 passed |
-| Agent tests | 27 passed |
+| Backend tests | 40 passed |
+| Agent tests | 30 passed |
 | Frontend tests | 11 passed |
 | Caddy trust fixture | passed |
 | Single-container Docker health | passed |
@@ -165,4 +165,16 @@ Remaining limitation: stock Caddy installations may not emit explicit CRL/revoca
 - [x] Disabled monitoring is distinguished from a configured but unhealthy collector.
 - [x] Production-shaped regression test covers access success monitoring active, rejection monitoring disabled and `caddy_runtime` absent with 412 successful requests.
 
-Verification: backend **37 passed**, agent **27 passed**, frontend **11 passed**, Playwright **4 passed / 1 screenshot-generation skipped**, Caddy fixture and single-container Docker health passed.
+## Missing Client Certificate Monitoring
+
+- [x] Caddy access parser accepts only top-level `xlab_mtls_missing` boolean/string `true`.
+- [x] Missing-client-certificate classification requires both the marker and `status=0`.
+- [x] Events are `source=Caddy`, `action=blocked`, `auth_method=mtls-cert`, `auth_outcome=failure`, `policy_reason=missing_client_certificate`.
+- [x] Independent `caddy_mtls_missing_monitoring` capability works without Caddy runtime logging.
+- [x] Overview replaces the Rejected mTLS Handshakes card with Missing Client Certificate / Blocked requests.
+- [x] Caddy Analytics, Security Events, live events and the Live Threat Map consume the new classification.
+- [x] Availability is scoped by server and requires a fresh agent heartbeat.
+- [x] Tests cover true/false/absent markers, ordinary aborts, 403, successful mTLS and independent capabilities.
+- [x] Caddy marker ordering, PWA/geographic exclusions and privacy constraints are documented.
+
+Verification: backend **40 passed**, agent **30 passed**, frontend **11 passed**, Playwright **4 passed / 1 screenshot-generation skipped**, Caddy fixture and single-container Docker health passed.

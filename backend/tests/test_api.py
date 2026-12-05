@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -485,27 +486,37 @@ async def test_rate_limiter_expires_and_bounds_identities():
     assert limiter.tracked_keys <= 2
 
 
-async def mtls_heartbeat(client, token, success: bool, rejection: bool):
+async def mtls_heartbeat(
+    client,
+    token,
+    success: bool,
+    rejection: bool,
+    missing: bool = False,
+    runtime: bool = True,
+):
+    collectors = {
+        "caddy_access": {
+            "configured": True,
+            "active": True,
+            "detail": "",
+            "mtls_success_monitoring": success,
+            "mtls_missing_monitoring": missing,
+        }
+    }
+    if runtime:
+        collectors["caddy_runtime"] = {
+            "configured": True,
+            "active": True,
+            "detail": "",
+            "mtls_rejection_monitoring": rejection,
+        }
     response = await client.post(
         "/api/agent/heartbeat",
         headers={"Authorization": f"Bearer {token}"},
         json={
             "agent_version": "1.0.0",
             "services": {"caddy": "active"},
-            "collectors": {
-                "caddy_access": {
-                    "configured": True,
-                    "active": True,
-                    "detail": "",
-                    "mtls_success_monitoring": success,
-                },
-                "caddy_runtime": {
-                    "configured": True,
-                    "active": True,
-                    "detail": "",
-                    "mtls_rejection_monitoring": rejection,
-                },
-            },
+            "collectors": collectors,
         },
     )
     assert response.status_code == 200
@@ -712,6 +723,149 @@ async def test_successful_mtls_http_request_remains_in_caddy_totals(client):
         await client.get("/api/analytics/caddy?range=24h&server_id=nonexistent")
     ).json()
     assert caddy_other["summary"]["successfulMtlsAuthentications"] == 0
+
+
+@pytest.mark.asyncio
+async def test_missing_client_certificate_monitoring_and_counting(client, app):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    await mtls_heartbeat(
+        client, token, success=True, rejection=False, missing=True, runtime=False
+    )
+
+    events = []
+    for index in range(5):
+        events.append(
+            event_payload(
+                classification="mTLS missing client certificate",
+                action="allowed",  # server must force this to blocked
+                http_status=0,
+                dedupe_key=f"missing-cert-{index}",
+            )
+        )
+    for index in range(3):
+        events.append(
+            event_payload(
+                classification="mTLS authentication success",
+                auth_method="mtls-cert",
+                auth_outcome="success",
+                http_status=200,
+                dedupe_key=f"success-cert-{index}",
+            )
+        )
+    # Ordinary aborted requests and generic TLS errors are not missing certs.
+    events.append(
+        event_payload(
+            classification="Unknown activity",
+            http_status=0,
+            dedupe_key="ordinary-abort",
+        )
+    )
+    events.append(
+        event_payload(
+            classification="TLS handshake failure",
+            source="mTLS",
+            protocol="TLS",
+            auth_method=None,
+            auth_outcome=None,
+            dedupe_key="generic-tls",
+        )
+    )
+    assert (await ingest(client, token, events))["json"]["accepted"] == len(events)
+
+    server_row = await app.state.db.fetchone(
+        "SELECT collector_status FROM servers WHERE id=?", (server["id"],)
+    )
+    persisted = json.loads(server_row["collector_status"])
+    assert persisted["caddy_access"]["mtlsMissingMonitoring"] is True
+    assert "caddy_runtime" not in persisted
+
+    stored = await app.state.db.fetchall(
+        "SELECT source, action, auth_method, auth_outcome, policy_reason, http_status "
+        "FROM events WHERE classification=?",
+        ("mTLS missing client certificate",),
+    )
+    assert len(stored) == 5
+    for row in stored:
+        assert row["source"] == "Caddy"
+        assert row["action"] == "blocked"
+        assert row["auth_method"] == "mtls-cert"
+        assert row["auth_outcome"] == "failure"
+        assert row["policy_reason"] == "missing_client_certificate"
+        assert row["http_status"] == 0
+
+    overview = (await client.get("/api/overview?range=24h")).json()
+    assert overview["stats"]["totalRequests"]["value"] == 9
+    assert overview["stats"]["missingClientCertificates"]["value"] == 5
+    assert overview["stats"]["successfulMtlsAuthentications"]["value"] == 3
+    assert overview["stats"]["missingClientCertificates"]["label"] == "Missing Client Certificate"
+    availability = overview["telemetryAvailability"]["mtls"]
+    assert availability["missing_available"] is True
+    assert availability["success_available"] is True
+    assert availability["rejection_available"] is False
+    assert availability["missing_state"] == "active"
+    assert availability["success_state"] == "active"
+    assert availability["rejection_state"] == "disabled"
+
+    caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["summary"]["missingClientCertificates"] == 5
+    assert caddy["summary"]["successfulMtlsAuthentications"] == 3
+    assert caddy["mtlsMissingMonitoringAvailable"] is True
+    assert caddy["mtlsMissingState"] == "active"
+    assert caddy["mtlsRejectionState"] == "disabled"
+    categories = {item["name"]: item["value"] for item in caddy["mtlsCategories"]}
+    assert categories["mTLS missing client certificate"] == 5
+
+    selected = (
+        await client.get(f"/api/overview?range=24h&server_id={server['id']}")
+    ).json()
+    assert selected["stats"]["missingClientCertificates"]["value"] == 5
+    assert selected["telemetryAvailability"]["mtls"]["missing_state"] == "active"
+    excluded = (
+        await client.get("/api/overview?range=24h&server_id=nonexistent")
+    ).json()
+    assert excluded["stats"]["missingClientCertificates"]["value"] == 0
+    assert excluded["telemetryAvailability"]["mtls"]["missing_available"] is False
+
+
+@pytest.mark.asyncio
+async def test_missing_certificate_monitoring_is_independent_of_runtime(client):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    await mtls_heartbeat(
+        client, token, success=False, rejection=False, missing=True, runtime=False
+    )
+    overview = (await client.get("/api/overview?range=24h")).json()
+    availability = overview["telemetryAvailability"]["mtls"]
+    assert availability["missing_available"] is True
+    assert availability["missing_state"] == "active"
+    assert availability["success_available"] is False
+    assert availability["success_state"] == "disabled"
+    assert availability["rejection_available"] is False
+    assert availability["rejection_state"] == "disabled"
+    caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["mtlsMissingMonitoringAvailable"] is True
+    assert caddy["mtlsSuccessMonitoringAvailable"] is False
+    assert caddy["mtlsSuccessState"] == "disabled"
+    assert caddy["mtlsMissingState"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_stale_heartbeat_makes_missing_monitoring_unavailable(client, app):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    await mtls_heartbeat(client, token, success=True, rejection=True, missing=True)
+    stale = 1
+    await app.state.db.execute(
+        "UPDATE servers SET last_heartbeat_ms=? WHERE id=?", (stale, server["id"])
+    )
+    overview = (await client.get("/api/overview?range=24h")).json()
+    availability = overview["telemetryAvailability"]["mtls"]
+    assert availability["missing_available"] is False
+    assert availability["missing_state"] == "unavailable"
+    assert "stale" in availability["missing_detail"]
+    assert availability["success_available"] is False
+    assert availability["rejection_available"] is False
 
 
 @pytest.mark.asyncio

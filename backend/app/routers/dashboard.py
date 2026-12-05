@@ -124,7 +124,13 @@ async def get_caddy_analytics(
     domain: str = Query("all"),
 ):
     window = _window(range_, start, end)
-    return await analytics.caddy_analytics(_db(request), server_id, window, domain)
+    return await analytics.caddy_analytics(
+        _db(request),
+        server_id,
+        window,
+        domain,
+        _settings(request).heartbeat_online_seconds,
+    )
 
 
 @router.get("/analytics/firewall", dependencies=[Depends(require_dashboard)])

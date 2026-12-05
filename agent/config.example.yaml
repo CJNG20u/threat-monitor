@@ -59,6 +59,9 @@ collectors:
   # Explicit mTLS instrumentation opt-in. Only enable after the documented
   # Caddy boolean marker/runtime logging is configured and verified.
   caddy_mtls_success_monitoring: false
+  # Explicit Caddy xlab_mtls_missing marker + status=0. Does not require
+  # Caddy runtime logging.
+  caddy_mtls_missing_monitoring: false
   caddy_mtls_rejection_monitoring: false
 
   # Linux firewall logs. UFW logs to /var/log/ufw.log by default.

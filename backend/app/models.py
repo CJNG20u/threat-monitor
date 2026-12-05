@@ -17,6 +17,7 @@ EventClassification = Literal[
     "mTLS rejection",
     "mTLS authentication success",
     "mTLS certificate missing",
+    "mTLS missing client certificate",
     "mTLS certificate invalid",
     "mTLS certificate expired",
     "mTLS certificate revoked",
@@ -45,6 +46,7 @@ CLASSIFICATION_ACTION: Dict[str, str] = {
     "mTLS rejection": "blocked",
     "mTLS authentication success": "allowed",
     "mTLS certificate missing": "blocked",
+    "mTLS missing client certificate": "blocked",
     "mTLS certificate invalid": "blocked",
     "mTLS certificate expired": "blocked",
     "mTLS certificate revoked": "blocked",
@@ -131,7 +133,8 @@ class AgentEventIn(BaseModel):
     domain: Optional[str] = Field(default=None, max_length=253)
     http_method: Optional[str] = Field(default=None, max_length=16)
     http_path: Optional[str] = Field(default=None, max_length=2048)
-    http_status: Optional[int] = Field(default=None, ge=100, le=599)
+    # 0 is valid for a Caddy-aborted request with no HTTP response.
+    http_status: Optional[int] = Field(default=None, ge=0, le=599)
     response_time_ms: Optional[float] = Field(default=None, ge=0, le=3_600_000)
     response_size: Optional[int] = Field(default=None, ge=0, le=2_000_000_000)
     username: Optional[str] = Field(default=None, max_length=256)
@@ -235,6 +238,7 @@ class CollectorHealth(BaseModel):
     detail: str = Field(default="", max_length=256)
     last_event_at: Optional[Any] = None
     mtls_success_monitoring: bool = False
+    mtls_missing_monitoring: bool = False
     mtls_rejection_monitoring: bool = False
 
     @field_validator("last_event_at")

@@ -533,6 +533,7 @@ export function buildMockOverview(
   const countriesDetected = Math.min(84, Math.max(12, Math.round(47 * Math.pow(scale, 0.22))));
   const failedAuthAttempts = Math.max(9, Math.round(blockedConnections * 0.24));
   const successfulMtlsAuthentications = Math.max(1, Math.round(allowedConnections * 0.02));
+  const missingClientCertificates = Math.max(3, Math.round(blockedConnections * 0.09));
   const rejectedMtlsConnections = Math.max(4, Math.round(blockedConnections * 0.115));
   const onlineCount =
     serverId === 'all'
@@ -827,6 +828,15 @@ export function buildMockOverview(
         trend: makeTrend(successfulMtlsAuthentications / 12, 0.12),
         sentiment: 'positive',
       },
+      missingClientCertificates: {
+        id: 'missingClientCertificates',
+        label: 'Missing Client Certificate',
+        value: missingClientCertificates,
+        previousValue: Math.round(missingClientCertificates * 0.9),
+        changePercent: 11.1,
+        trend: makeTrend(missingClientCertificates / 12, 0.2),
+        sentiment: 'danger',
+      },
       rejectedMtlsConnections: {
         id: 'rejectedMtlsConnections',
         label: 'Rejected mTLS Handshakes',
@@ -868,8 +878,10 @@ export function buildMockOverview(
       mtls: {
         available: true,
         success_available: true,
+        missing_available: true,
         rejection_available: true,
         success_state: 'active' as const,
+        missing_state: 'active' as const,
         rejection_state: 'active' as const,
         configured: true,
         detail: 'Demo telemetry',
@@ -912,6 +924,7 @@ export function buildMockCaddyAnalytics(
       deniedRequests,
       uniqueVisitors: Math.max(24, Math.round(8940 * Math.pow(scale, 0.65))),
       authFailures: Math.max(5, Math.round(deniedRequests * 0.22)),
+      missingClientCertificates: Math.max(3, Math.round(deniedRequests * 0.095)),
       successfulMtlsAuthentications: Math.max(1, Math.round(allowedRequests * 0.018)),
       mtlsRejections: Math.max(3, Math.round(deniedRequests * 0.19)),
       countryRestrictions: Math.max(8, Math.round(deniedRequests * 0.34)),
@@ -971,7 +984,7 @@ export function buildMockCaddyAnalytics(
     })),
     mtlsCategories: [
       { name: 'mTLS authentication success', value: Math.max(1, Math.round(allowedRequests * 0.015)), color: '#10b981' },
-      { name: 'mTLS certificate missing', value: Math.max(1, Math.round(deniedRequests * 0.08)), color: '#ef4444' },
+      { name: 'mTLS missing client certificate', value: Math.max(1, Math.round(deniedRequests * 0.08)), color: '#e11d48' },
       { name: 'mTLS certificate invalid', value: Math.max(1, Math.round(deniedRequests * 0.055)), color: '#dc2626' },
       { name: 'mTLS certificate expired', value: Math.max(1, Math.round(deniedRequests * 0.025)), color: '#b91c1c' },
       { name: 'mTLS certificate revoked', value: Math.max(0, Math.round(deniedRequests * 0.012)), color: '#7f1d1d' },
@@ -979,8 +992,10 @@ export function buildMockCaddyAnalytics(
     ],
     mtlsMonitoringAvailable: true,
     mtlsSuccessMonitoringAvailable: true,
+    mtlsMissingMonitoringAvailable: true,
     mtlsRejectionMonitoringAvailable: true,
     mtlsSuccessState: 'active' as const,
+    mtlsMissingState: 'active' as const,
     mtlsRejectionState: 'active' as const,
     suspiciousPatterns: [
       { id: 'sp-1', pattern: 'Dotfile & secret discovery (/.env, /.git/config)', category: 'Credential Probe', hits: Math.max(12, Math.round(deniedRequests * 0.21)), uniqueIps: Math.max(4, Math.round(284 * scale)), samplePath: '/.env', actionTaken: '403 Policy Drop' },

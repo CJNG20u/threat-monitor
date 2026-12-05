@@ -38,12 +38,13 @@ file and set `caddy_runtime_files`.
 | Evidence | Classification | Notes |
 | --- | --- | --- |
 | 2xx/3xx without client-cert evidence | Allowed connection | Not proof of authentication |
-| 2xx/3xx with client certificate fingerprint | mTLS authentication success | Explicit client-certificate evidence; never HTTP status alone |
+| 2xx/3xx with top-level `xlab_mtls_authenticated=true` | mTLS authentication success | Explicit Caddy boolean marker; never HTTP status alone |
 | 401 | HTTP authentication failure | Explicit HTTP auth challenge/failure |
 | 403 | HTTP request denied | Policy cause is not asserted |
 | 403/404 matching known probe paths | Suspicious HTTP request | Blocked for 403; suspicious for 404 |
 | 429 | Rate limit exceeded | Explicit rate-limit response |
-| 495/496 | mTLS certificate missing / invalid | Explicit certificate-required/verification response |
+| `xlab_mtls_missing=true` **and** `status=0` | mTLS missing client certificate | Both explicit marker and abort status required |
+| 495/496 | HTTP request denied | Nonstandard status alone does not assert a certificate cause |
 | Runtime log: missing/invalid/expired/revoked client certificate | Specific mTLS certificate category | Only certificate-specific evidence |
 | Runtime log: certificate hostname mismatch | mTLS hostname mismatch | Only explicit name/SAN evidence |
 | Runtime log: client certificate verified | mTLS authentication success | Explicit runtime success evidence |
@@ -60,9 +61,10 @@ actuator, CGI, `/etc/passwd`, common admin/phpMyAdmin paths).
 
 | Evidence | Classification |
 | --- | --- |
-| Access 2xx/3xx with client certificate fingerprint | `mTLS authentication success` |
-| Access 495 | `mTLS certificate missing` |
-| Access 496 | `mTLS certificate invalid` |
+| Access 2xx/3xx with `xlab_mtls_authenticated=true` | `mTLS authentication success` |
+| Access `xlab_mtls_missing=true` and `status=0` | `mTLS missing client certificate` |
+| Access `status=0` without the missing marker | Ordinary aborted request / `Unknown activity` |
+| Access 495/496 | `HTTP request denied` |
 | Runtime explicitly says no/missing client certificate | `mTLS certificate missing` |
 | Runtime explicitly says expired/not yet valid | `mTLS certificate expired` |
 | Runtime explicitly says revoked/CRL/revocation | `mTLS certificate revoked` |

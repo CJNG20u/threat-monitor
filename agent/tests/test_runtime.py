@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from xlab_agent.collectors import FileTail, build_sources, collect_once
+from xlab_agent.collectors import FileTail, build_sources, collect_once, collector_health
 from xlab_agent.config import AgentConfig, CollectorsConfig
 from xlab_agent.parsers.caddy import parse_access_line
 from xlab_agent.queue import PersistentQueue
@@ -179,3 +179,34 @@ def test_partial_line_is_buffered(tmp_path):
     events = tail.read(config, state)
     assert len(events) == 1
     assert events[0]["source_ip"] == "203.0.113.5"
+
+
+def test_collector_health_reports_missing_monitoring_without_runtime():
+    config = AgentConfig(
+        server_url="https://monitor.test",
+        collectors=CollectorsConfig(
+            caddy_access_files=[],
+            caddy_runtime_files=[],
+            caddy_mtls_missing_monitoring=True,
+        ),
+    )
+    health = collector_health(config, [])
+    assert health["caddy_access"]["mtls_missing_monitoring"] is True
+    assert health["caddy_access"]["mtls_success_monitoring"] is False
+    assert health["caddy_runtime"]["configured"] is False
+    assert health["caddy_runtime"]["mtls_rejection_monitoring"] is False
+
+
+def test_config_loads_missing_monitoring_flag(tmp_path):
+    from xlab_agent.config import load_config
+
+    config_path = tmp_path / "agent.yaml"
+    config_path.write_text(
+        "server_url: https://monitor.test\n"
+        "collectors:\n"
+        "  caddy_mtls_missing_monitoring: true\n",
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
+    assert config.collectors.caddy_mtls_missing_monitoring is True
+    assert config.collectors.caddy_mtls_success_monitoring is False

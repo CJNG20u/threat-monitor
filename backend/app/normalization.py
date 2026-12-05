@@ -90,8 +90,17 @@ def normalize_event(
     evidence = redact_text(event.log_evidence, 512)
 
     policy_reason = event.policy_reason
+    auth_method = event.auth_method
     auth_outcome = event.auth_outcome
     rule_id = event.rule_id
+    if classification == "mTLS missing client certificate":
+        # This classification is only emitted for the explicit Caddy access
+        # marker plus status=0. Keep the canonical denial/authentication fields
+        # consistent even if an older agent omitted them.
+        action = "blocked"
+        auth_method = "mtls-cert"
+        auth_outcome = "failure"
+        policy_reason = "missing_client_certificate"
     if event.source == "Fail2Ban":
         if event.ban_action:
             auth_outcome = event.ban_action
@@ -124,7 +133,7 @@ def normalize_event(
         "response_time_ms": event.response_time_ms,
         "response_size": event.response_size,
         "username": sanitize_text(event.username, 256) or None,
-        "auth_method": event.auth_method,
+        "auth_method": auth_method,
         "firewall_engine": event.firewall_engine,
         "network_interface": sanitize_text(event.network_interface, 64) or None,
         "rule_id": sanitize_text(rule_id, 256) or None,

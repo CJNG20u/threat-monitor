@@ -29,6 +29,7 @@ const CLASSIFICATIONS: EventClassification[] = [
   'mTLS rejection',
   'mTLS authentication success',
   'mTLS certificate missing',
+  'mTLS missing client certificate',
   'mTLS certificate invalid',
   'mTLS certificate expired',
   'mTLS certificate revoked',

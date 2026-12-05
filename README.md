@@ -290,6 +290,12 @@ monitor.example.com {
     vars @client_cert xlab_mtls_authenticated "true"
     log_append xlab_mtls_authenticated {http.vars.xlab_mtls_authenticated}
 
+    # Optional missing-client-certificate marker. Keep existing PWA and
+    # geographic policy matchers out of this matcher. The early "<" form is
+    # required so the marker is logged before abort.
+    # log_append @unauthenticated_non_pwa <xlab_mtls_missing true
+    # abort @unauthenticated_non_pwa
+
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         -Server
@@ -330,8 +336,9 @@ Notes:
 See [docs/CADDY.md](docs/CADDY.md) for the complete privacy-safe Caddy filter,
 PWA GET/HEAD exception handling, CRL/geographic policy preservation, trusted-peer
 discovery and firewall restrictions. Enable `caddy_mtls_success_monitoring` and
-`caddy_mtls_rejection_monitoring` on the agent only after the marker/runtime
-logging is configured. A test-only Caddy fixture is available at
+`caddy_mtls_missing_monitoring` on the agent only after the access-log markers
+are verified. Missing-certificate monitoring does not require runtime logging.
+Runtime-derived rejection monitoring is optional and independent. A test-only Caddy fixture is available at
 `tests/integration/caddy_trust_test.sh`; it is not part of production.
 
 ## WireGuard networking and firewall rules
@@ -447,18 +454,19 @@ client-certificate evidence, 429 rate limiting, 401 authentication failures,
 only reports a country restriction when Caddy runtime evidence explicitly says a
 geographic policy denied the request. ### mTLS telemetry requirements
 
-Successful client-certificate evidence comes from Caddy JSON access logs
-(`request.tls.client_certificate_fingerprint`). Missing, invalid, expired,
-revoked and hostname-mismatch categories are emitted only when Caddy runtime
-logs contain explicit certificate evidence. Generic TLS handshake errors are
-kept separate. HTTP 200 alone is never treated as authentication. Caddy runtime
-messages are parsed through an allowlist and are never stored or transmitted;
-certificate subjects, serial numbers, JWTs, query parameters, cookies and
-authorization headers are not persisted.
+Successful client-certificate evidence comes from the top-level Caddy access-log
+marker `xlab_mtls_authenticated=true`; no certificate subject, fingerprint or
+serial is logged or consumed. Missing-client-certificate blocks require both the
+top-level `xlab_mtls_missing=true` marker and `status=0`. Status 0 alone, HTTP
+403, 495/496, generic TLS errors and absent success markers are never treated as
+missing certificates. Permitted unauthenticated PWA requests and geographic
+denials must not carry the missing marker.
 
-The dashboard shows `No telemetry` for mTLS when the Caddy access/runtime
-collector is unavailable, and zero only when active monitoring observed no
-failures. See [docs/CADDY.md](docs/CADDY.md).
+Caddy runtime logs are optional and are parsed through an allowlist; raw runtime
+messages, certificate subjects, serial numbers, JWTs, query parameters, cookies
+and authorization headers are never stored or transmitted. The dashboard shows
+`No telemetry` for mTLS when the relevant access/runtime collector is disabled,
+unavailable or stale, and zero only when active monitoring observed no events. See [docs/CADDY.md](docs/CADDY.md).
 
 See [docs/LOG_COLLECTION.md](docs/LOG_COLLECTION.md).
 

@@ -329,6 +329,9 @@ def collector_health(
     grouped["caddy_access"]["mtls_success_monitoring"] = bool(
         config.collectors.caddy_mtls_success_monitoring
     )
+    grouped["caddy_access"]["mtls_missing_monitoring"] = bool(
+        config.collectors.caddy_mtls_missing_monitoring
+    )
     grouped["caddy_runtime"]["mtls_rejection_monitoring"] = bool(
         config.collectors.caddy_mtls_rejection_monitoring
     )

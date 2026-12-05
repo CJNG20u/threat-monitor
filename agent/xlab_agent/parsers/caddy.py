@@ -158,6 +158,7 @@ def _classify_access(
     path: str,
     tls: Dict[str, Any],
     mtls_marker: bool,
+    mtls_missing_marker: bool = False,
 ) -> tuple[str, str, Optional[str], Optional[str], str]:
     """Return (classification, action, auth_method, auth_outcome, evidence)."""
     suspicious = _suspicious_path(path)
@@ -166,6 +167,18 @@ def _classify_access(
     # fingerprints, subjects, or serials are never used for authentication.
     auth_method = "mtls-cert" if mtls_marker else None
     auth_outcome: Optional[str] = None
+
+    # Missing client certificate requires both the explicit Caddy marker and
+    # the abort status. Status 0 alone, a 403, or a generic TLS error is not
+    # enough to infer a missing certificate.
+    if mtls_missing_marker and status == 0:
+        return (
+            "mTLS missing client certificate",
+            "blocked",
+            "mtls-cert",
+            "failure",
+            f"HTTP aborted without a response and Caddy reported an explicit missing client-certificate marker: {method} {path}",
+        )
 
     if status in {495, 496}:
         return (
@@ -284,18 +297,23 @@ def parse_access_line(
         status = int(status_value) if status_value is not None else None
     except (TypeError, ValueError):
         status = None
-    destination_port = 443 if tls else 80
+    marker_value = data.get("xlab_mtls_authenticated")
+    mtls_marker = marker_value is True or (
+        isinstance(marker_value, str) and marker_value.strip().lower() == "true"
+    )
+    missing_value = data.get("xlab_mtls_missing")
+    mtls_missing_marker = missing_value is True or (
+        isinstance(missing_value, str) and missing_value.strip().lower() == "true"
+    )
+    secure = bool(tls) or mtls_marker or mtls_missing_marker
+    destination_port = 443 if secure else 80
     if host.count(":") == 1:
         try:
             destination_port = int(host.rsplit(":", 1)[1])
         except ValueError:
             pass
-    marker_value = data.get("xlab_mtls_authenticated")
-    mtls_marker = marker_value is True or (
-        isinstance(marker_value, str) and marker_value.strip().lower() == "true"
-    )
     classification, action, auth_method, auth_outcome, evidence = _classify_access(
-        status, method, path, tls, mtls_marker
+        status, method, path, tls, mtls_marker, mtls_missing_marker
     )
     # Access-log HTTP events always remain Caddy HTTP requests, including
     # successful mTLS-authenticated requests, so totals/domains/status/latency
@@ -315,7 +333,7 @@ def parse_access_line(
     # certificate subjects/serials, cookies, authorization headers or JWTs.
     safe_summary = (
         f"Caddy access {method} {path} status={status} host={domain or 'unknown'} "
-        f"protocol={'HTTPS' if tls else 'HTTP'} duration_ms={duration_ms} size={response_size}"
+        f"protocol={'HTTPS' if secure else 'HTTP'} duration_ms={duration_ms} size={response_size}"
     )
     content_key = (
         f"caddy:{host}:{method}:{path}:{status}:{response_size}:{duration_ms}:"
@@ -330,7 +348,7 @@ def parse_access_line(
         "source_ip": source_ip,
         "source_port": _int_or_none(request.get("remote_port")),
         "destination_port": destination_port,
-        "protocol": "HTTPS" if tls else "HTTP",
+        "protocol": "HTTPS" if secure else "HTTP",
         "domain": domain or None,
         "http_method": method or None,
         "http_path": path or None,
@@ -342,6 +360,7 @@ def parse_access_line(
         "auth_outcome": auth_outcome,
         "policy_reason": (
             "http_access_mtls_marker" if classification == "mTLS authentication success"
+            else "missing_client_certificate" if classification == "mTLS missing client certificate"
             else "http_status_unverified" if status in {495, 496}
             else "http_auth" if status == 401
             else "http_policy" if status == 403

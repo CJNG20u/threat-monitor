@@ -50,6 +50,7 @@ const STAT_META: Record<
   uniqueSourceIps: { icon: Network, stroke: '#818cf8', fill: 'rgba(129, 140, 248, 0.18)' },
   countriesDetected: { icon: Globe, stroke: '#22d3ee', fill: 'rgba(34, 211, 238, 0.18)' },
   failedAuthAttempts: { icon: KeyRound, stroke: '#f59e0b', fill: 'rgba(245, 158, 11, 0.18)' },
+  missingClientCertificates: { icon: Lock, stroke: '#e11d48', fill: 'rgba(225, 29, 72, 0.18)' },
   successfulMtlsAuthentications: { icon: ShieldCheck, stroke: '#10b981', fill: 'rgba(16, 185, 129, 0.18)' },
   rejectedMtlsConnections: { icon: Lock, stroke: '#f43f5e', fill: 'rgba(244, 63, 94, 0.18)' },
   onlineVpsServers: { icon: Server, stroke: '#10b981', fill: 'rgba(16, 185, 129, 0.18)' },
@@ -107,6 +108,8 @@ const StatCard: React.FC<{
           >
             {unavailable ? (
               <span>{unavailableReason || 'No telemetry'}</span>
+            ) : metric.id === 'missingClientCertificates' ? (
+              <span>Blocked requests</span>
             ) : (
               <>
                 {metric.id !== 'onlineVpsServers' &&
@@ -201,45 +204,50 @@ export default function OverviewPage() {
   const mtlsSuccessState =
     mtlsAvailability?.success_state ||
     (mtlsAvailability?.success_available === true ? 'active' : undefined);
-  const mtlsRejectionState =
-    mtlsAvailability?.rejection_state ||
-    (mtlsAvailability?.rejection_available === true ? 'active' : undefined);
+  const mtlsMissingState =
+    mtlsAvailability?.missing_state ||
+    (mtlsAvailability?.missing_available === true ? 'active' : undefined);
   const mtlsSuccessAvailable =
     mtlsAvailability?.success_available === true || mtlsSuccessState === 'active';
-  const mtlsRejectionAvailable =
-    mtlsAvailability?.rejection_available === true || mtlsRejectionState === 'active';
+  const mtlsMissingAvailable =
+    mtlsAvailability?.missing_available === true || mtlsMissingState === 'active';
   const successUnavailable = Boolean(mtlsAvailability) && !mtlsSuccessAvailable;
-  const rejectionUnavailable = Boolean(mtlsAvailability) && !mtlsRejectionAvailable;
+  const missingUnavailable = Boolean(mtlsAvailability) && !mtlsMissingAvailable;
   const successUnavailableReason =
     mtlsSuccessState === 'disabled'
       ? 'Success monitoring disabled'
       : mtlsSuccessState === 'unavailable'
       ? 'Caddy access collector unavailable'
       : undefined;
-  const rejectionUnavailableReason =
-    mtlsRejectionState === 'disabled'
-      ? 'Rejection monitoring disabled'
-      : mtlsRejectionState === 'unavailable'
-      ? 'Caddy runtime collector unavailable'
+  const missingUnavailableReason =
+    mtlsMissingState === 'disabled'
+      ? 'Missing-certificate monitoring disabled'
+      : mtlsMissingState === 'unavailable'
+      ? 'Caddy access collector unavailable'
       : undefined;
+  const statKeys = (
+    Object.keys(data.stats) as Array<keyof OverviewData['stats']>
+  ).filter((key) => key !== 'rejectedMtlsConnections');
 
   return (
     <div className="space-y-5">
       {/* Enterprise KPI statistic cards */}
       <section aria-label="Key security statistics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {(Object.keys(data.stats) as Array<keyof OverviewData['stats']>).map((key) => (
+        {statKeys.map((key) => (
           <StatCard
             key={key}
             metric={data.stats[key]}
             meta={STAT_META[key]}
             unavailable={
               (key === 'successfulMtlsAuthentications' && successUnavailable) ||
-              (key === 'rejectedMtlsConnections' && rejectionUnavailable)
+              (key === 'missingClientCertificates' && missingUnavailable)
             }
             unavailableReason={
               key === 'successfulMtlsAuthentications'
                 ? successUnavailableReason
-                : rejectionUnavailableReason
+                : key === 'missingClientCertificates'
+                ? missingUnavailableReason
+                : undefined
             }
           />
         ))}
@@ -265,11 +273,11 @@ export default function OverviewPage() {
               ? 'collector unavailable'
               : 'monitoring disabled'}
           </span>
-          <span className={mtlsRejectionAvailable ? '' : 'text-amber-600 dark:text-amber-400'}>
-            mTLS rejections{' '}
-            {mtlsRejectionAvailable
-              ? `${formatCompactNumber(data.stats.rejectedMtlsConnections.value)} events`
-              : mtlsRejectionState === 'unavailable'
+          <span className={mtlsMissingAvailable ? '' : 'text-amber-600 dark:text-amber-400'}>
+            mTLS missing cert{' '}
+            {mtlsMissingAvailable
+              ? `${formatCompactNumber(data.stats.missingClientCertificates.value)} blocked`
+              : mtlsMissingState === 'unavailable'
               ? 'collector unavailable'
               : 'monitoring disabled'}
           </span>
@@ -491,7 +499,7 @@ export default function OverviewPage() {
               Authentication Failure Trends
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              SSH failures, mTLS rejections, and HTTP 401/403
+              SSH failures, missing client certificates, and HTTP 401/403
             </p>
           </div>
           <div className="h-64 w-full">

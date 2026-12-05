@@ -239,6 +239,7 @@ async def heartbeat(
                 else None
             ),
             "mtlsSuccessMonitoring": collector.mtls_success_monitoring,
+            "mtlsMissingMonitoring": collector.mtls_missing_monitoring,
             "mtlsRejectionMonitoring": collector.mtls_rejection_monitoring,
         }
         for name, collector in payload.collectors.items()

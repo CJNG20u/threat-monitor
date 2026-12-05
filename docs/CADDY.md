@@ -47,6 +47,14 @@ monitor.example.com {
     vars @client_cert xlab_mtls_authenticated "true"
     log_append xlab_mtls_authenticated {http.vars.xlab_mtls_authenticated}
 
+    # Optional missing-client-certificate signal. @unauthenticated_non_pwa is
+    # your existing/operator-defined matcher. It must only match non-PWA
+    # requests that reach certificate authentication and must not match
+    # geographically denied requests. The leading "<" records the field before
+    # abort executes; ordering is significant.
+    log_append @unauthenticated_non_pwa <xlab_mtls_missing true
+    abort @unauthenticated_non_pwa
+
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         -Server
@@ -111,6 +119,18 @@ monitor.example.com {
   only mTLS success signal the agent reads. It is a boolean/string
   `"true"`/`"false"` marker; no subject, fingerprint, serial or response header
   is used.
+- The top-level `xlab_mtls_missing` field is the only missing-client-certificate
+  signal. The agent accepts boolean `true` or string `"true"` **and requires
+  `status=0`** before classifying `mTLS missing client certificate`. A status 0
+  alone, 403, 495/496, generic TLS error or absent `xlab_mtls_authenticated`
+  marker is never treated as a missing certificate.
+- Do not apply `xlab_mtls_missing` to permitted PWA requests or geographic
+  denials. Those policies must keep their existing responses and must not be
+  counted as missing-certificate blocks.
+- Marker ordering matters. Use the early `log_append ... <key value` form shown
+  above so the field is written before `abort`. A late field append or an abort
+  evaluated before the append may produce `status=0` without the marker; such a
+  record remains an ordinary aborted request and is not counted.
 - If your Caddy version does not support a filter field, remove that field filter
   and rely on the agent's allowlist/sanitization; do not re-enable logging of
   certificate subjects or secrets.
@@ -138,20 +158,25 @@ collectors:
     caddy_units:
       - "caddy.service"
   caddy_mtls_success_monitoring: true
-  caddy_mtls_rejection_monitoring: true
+  caddy_mtls_missing_monitoring: true
+  caddy_mtls_rejection_monitoring: false
 ```
 
-Success and rejection monitoring are separate. Availability requires an active
+Success, missing-certificate and rejection monitoring are separate.
+`caddy_mtls_missing_monitoring` uses only the Caddy access log and therefore does
+not require Caddy runtime logging. Availability requires an active
 collector **and** the explicit flag; thousands of ordinary Caddy requests do not
-make mTLS telemetry available. If the flag is false, the dashboard reports `No
-telemetry` rather than zero mTLS failures.
+make mTLS telemetry available. Availability also requires a fresh agent
+heartbeat. If the relevant flag is false, the dashboard reports `No telemetry`
+rather than zero events.
 
 ## Minimum logging changes for mTLS telemetry
 
-1. Add/verify the JSON access log block above, including the boolean marker and
-   filter.
-2. Keep Caddy runtime logs available to journald (`caddy.service`) or configure
-   `collectors.caddy_runtime_files`.
+1. Add/verify the JSON access log block above, including the success marker,
+   optional missing-certificate marker and privacy filter.
+2. Missing-certificate monitoring does not need runtime logs. Only enable
+   Caddy runtime logging if you explicitly want the other runtime-derived
+   categories.
 3. Grant read access:
 
 ```bash

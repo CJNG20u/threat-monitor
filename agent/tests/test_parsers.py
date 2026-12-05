@@ -145,6 +145,56 @@ def test_nonstandard_495_496_do_not_assert_certificate_failure_type():
         assert event.get("auth_method") is None
 
 
+def test_caddy_mtls_missing_marker_requires_status_zero_and_explicit_true():
+    line = json.loads(caddy_line())
+    line["status"] = 0
+    line["xlab_mtls_missing"] = True
+    event = parse_access_line(json.dumps(line), "file:missing:1")
+    assert event["source"] == "Caddy"
+    assert event["classification"] == "mTLS missing client certificate"
+    assert event["action"] == "blocked"
+    assert event["auth_method"] == "mtls-cert"
+    assert event["auth_outcome"] == "failure"
+    assert event["policy_reason"] == "missing_client_certificate"
+    assert event["http_status"] == 0
+    assert event["destination_port"] == 443
+    assert event["protocol"] == "HTTPS"
+
+    line["xlab_mtls_missing"] = "true"
+    event = parse_access_line(json.dumps(line), "file:missing:2")
+    assert event["classification"] == "mTLS missing client certificate"
+
+    # False/absent/non-boolean markers are not evidence.
+    line["xlab_mtls_missing"] = "false"
+    event = parse_access_line(json.dumps(line), "file:missing:3")
+    assert event["classification"] == "Unknown activity"
+    assert event["action"] == "info"
+    line["xlab_mtls_missing"] = 1
+    event = parse_access_line(json.dumps(line), "file:missing:4")
+    assert event["classification"] == "Unknown activity"
+    line.pop("xlab_mtls_missing")
+    event = parse_access_line(json.dumps(line), "file:missing:5")
+    assert event["classification"] == "Unknown activity"
+
+    # A marker without status=0 is not a missing-certificate block.
+    line["xlab_mtls_missing"] = True
+    line["status"] = 403
+    event = parse_access_line(json.dumps(line), "file:missing:6")
+    assert event["classification"] == "HTTP request denied"
+    assert event["classification"] != "mTLS missing client certificate"
+    line.pop("status")
+    event = parse_access_line(json.dumps(line), "file:missing:6b")
+    assert event["classification"] == "Unknown activity"
+    line["status"] = 0
+
+    # Successful mTLS remains a success and is not downgraded by the missing flag.
+    line["status"] = 200
+    line["xlab_mtls_authenticated"] = True
+    event = parse_access_line(json.dumps(line), "file:missing:7")
+    assert event["classification"] == "mTLS authentication success"
+    assert event["auth_outcome"] == "success"
+
+
 def test_caddy_mtls_failure_taxonomy_and_privacy():
     cases = [
         ("client didn't provide a certificate", "mTLS certificate missing"),

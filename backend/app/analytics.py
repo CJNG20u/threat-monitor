@@ -28,6 +28,7 @@ CLASSIFICATION_COLORS = {
     "mTLS rejection": "#e11d48",
     "mTLS authentication success": "#10b981",
     "mTLS certificate missing": "#ef4444",
+    "mTLS missing client certificate": "#e11d48",
     "mTLS certificate invalid": "#dc2626",
     "mTLS certificate expired": "#b91c1c",
     "mTLS certificate revoked": "#7f1d1d",
@@ -97,6 +98,7 @@ async def _summary_counts(
           COUNT(DISTINCT CASE WHEN country_code != 'XX' THEN country_code END) AS countries,
           COALESCE(SUM(CASE WHEN classification = 'SSH authentication failure' THEN 1 ELSE 0 END), 0) AS ssh_failed,
           COALESCE(SUM(CASE WHEN classification LIKE 'mTLS %' AND action = 'blocked' THEN 1 ELSE 0 END), 0) AS mtls_rejected,
+          COALESCE(SUM(CASE WHEN classification = 'mTLS missing client certificate' THEN 1 ELSE 0 END), 0) AS mtls_missing,
           COALESCE(SUM(CASE WHEN classification = 'mTLS authentication success' OR (auth_method = 'mtls-cert' AND auth_outcome = 'success') THEN 1 ELSE 0 END), 0) AS mtls_success,
           COALESCE(SUM(CASE WHEN source = 'Caddy' AND (auth_outcome IN ('failure','denied') OR http_status = 401) THEN 1 ELSE 0 END), 0) AS http_auth_failed
         FROM events WHERE {where}
@@ -121,6 +123,7 @@ async def _bucket_series(
           COALESCE(SUM(CASE WHEN source = 'Caddy' THEN 1 ELSE 0 END), 0) AS caddy,
           COALESCE(SUM(CASE WHEN classification = 'SSH authentication failure' THEN 1 ELSE 0 END), 0) AS ssh_failed,
           COALESCE(SUM(CASE WHEN classification LIKE 'mTLS %' AND action = 'blocked' THEN 1 ELSE 0 END), 0) AS mtls_rejected,
+          COALESCE(SUM(CASE WHEN classification = 'mTLS missing client certificate' THEN 1 ELSE 0 END), 0) AS mtls_missing,
           COALESCE(SUM(CASE WHEN classification = 'mTLS authentication success' OR (auth_method = 'mtls-cert' AND auth_outcome = 'success') THEN 1 ELSE 0 END), 0) AS mtls_success,
           COALESCE(SUM(CASE WHEN source = 'Caddy' AND (auth_outcome IN ('failure','denied') OR http_status = 401) THEN 1 ELSE 0 END), 0) AS http_auth_failed,
           COUNT(DISTINCT source_ip) AS unique_ips,
@@ -143,6 +146,7 @@ async def _bucket_series(
             "caddy": 0,
             "ssh_failed": 0,
             "mtls_rejected": 0,
+            "mtls_missing": 0,
             "mtls_success": 0,
             "http_auth_failed": 0,
             "unique_ips": 0,
@@ -155,7 +159,7 @@ async def _bucket_series(
         if 0 <= index < len(result):
             for key in (
                 "total", "blocked", "suspicious", "allowed", "caddy", "ssh_failed",
-                "mtls_rejected", "mtls_success", "http_auth_failed", "unique_ips", "countries",
+                "mtls_rejected", "mtls_missing", "mtls_success", "http_auth_failed", "unique_ips", "countries",
             ):
                 result[index][key] = int(row[key] or 0)
     return result
@@ -171,27 +175,43 @@ def _collector_flag(item: Any, *names: str) -> bool:
 
 
 async def _mtls_availability(
-    db: Database, source_counts: Optional[Dict[str, int]] = None
+    db: Database, server_id: str = "all", online_seconds: int = 90
 ) -> Dict[str, Any]:
     """Return explicit per-server mTLS instrumentation availability.
 
     Ordinary Caddy HTTP events, generic collector health and stored events are
-    not proof that mTLS instrumentation exists. Availability requires an active
-    Caddy collector that explicitly reports the corresponding capability.
-    Success and rejection monitoring are independent and are also distinguished
-    from a collector that is configured but unhealthy.
+    not proof that mTLS instrumentation exists. Availability requires an active,
+    fresh Caddy collector that explicitly reports the corresponding capability.
+    Success, missing-certificate and rejection monitoring are independent and
+    are also distinguished from a collector that is configured but unhealthy.
 
     Both camelCase (current API serialization) and snake_case (older persisted
     agent payloads) capability keys are accepted for historical compatibility.
+    Missing-certificate monitoring is reported by the access collector so it
+    does not require Caddy runtime logging.
     """
-    rows = await db.fetchall("SELECT id, collector_status FROM servers ORDER BY name")
+    clause = ""
+    params: List[Any] = []
+    if server_id and server_id != "all":
+        clause = " WHERE id=?"
+        params.append(server_id)
+    rows = await db.fetchall(
+        f"SELECT id, collector_status, last_heartbeat_ms FROM servers{clause} ORDER BY name",
+        tuple(params),
+    )
+    now = now_ms()
+    max_age_ms = max(1, int(online_seconds)) * 1000
     success_servers: List[str] = []
+    missing_servers: List[str] = []
     rejection_servers: List[str] = []
     success_configured = False
+    missing_configured = False
     rejection_configured = False
     success_inactive = False
+    missing_inactive = False
     rejection_inactive = False
     success_capability_disabled = False
+    missing_capability_disabled = False
     rejection_capability_disabled = False
     details: List[str] = []
 
@@ -202,6 +222,11 @@ async def _mtls_availability(
             statuses = {}
         if not isinstance(statuses, dict):
             continue
+        last_heartbeat = row["last_heartbeat_ms"]
+        fresh = (
+            last_heartbeat is not None
+            and now - int(last_heartbeat) <= max_age_ms
+        )
         access = statuses.get("caddy_access")
         runtime = statuses.get("caddy_runtime")
 
@@ -213,15 +238,36 @@ async def _mtls_availability(
         access_success = _collector_flag(
             access, "mtlsSuccessMonitoring", "mtls_success_monitoring"
         )
+        access_missing = _collector_flag(
+            access, "mtlsMissingMonitoring", "mtls_missing_monitoring"
+        )
         if access_configured:
             success_configured = True
-            if access_active and access_success:
-                success_servers.append(str(row["id"]))
-            elif not access_active:
+            missing_configured = True
+            if not fresh:
                 success_inactive = True
-                details.append(str(access.get("detail") or "Caddy access collector inactive"))
+                missing_inactive = True
+                details.append("server agent heartbeat is stale")
             else:
-                success_capability_disabled = True
+                if access_active and access_success:
+                    success_servers.append(str(row["id"]))
+                elif not access_active:
+                    success_inactive = True
+                    details.append(
+                        str(access.get("detail") or "Caddy access collector inactive")
+                    )
+                else:
+                    success_capability_disabled = True
+
+                if access_active and access_missing:
+                    missing_servers.append(str(row["id"]))
+                elif not access_active:
+                    missing_inactive = True
+                    details.append(
+                        str(access.get("detail") or "Caddy access collector inactive")
+                    )
+                else:
+                    missing_capability_disabled = True
 
         runtime_configured = bool(
             isinstance(runtime, dict)
@@ -233,66 +279,84 @@ async def _mtls_availability(
         )
         if runtime_configured:
             rejection_configured = True
-            if runtime_active and runtime_rejection:
+            if not fresh:
+                rejection_inactive = True
+                details.append("server agent heartbeat is stale")
+            elif runtime_active and runtime_rejection:
                 rejection_servers.append(str(row["id"]))
             elif not runtime_active:
                 rejection_inactive = True
-                details.append(str(runtime.get("detail") or "Caddy runtime collector inactive"))
+                details.append(
+                    str(runtime.get("detail") or "Caddy runtime collector inactive")
+                )
             else:
                 rejection_capability_disabled = True
 
-    success_available = bool(success_servers)
-    rejection_available = bool(rejection_servers)
-    if success_available:
-        success_state = "active"
-    elif success_inactive:
-        success_state = "unavailable"
-    else:
-        success_state = "disabled"
+    def _state(available: bool, inactive: bool) -> str:
+        if available:
+            return "active"
+        return "unavailable" if inactive else "disabled"
 
-    if rejection_available:
-        rejection_state = "active"
-    elif rejection_inactive:
-        rejection_state = "unavailable"
-    else:
-        rejection_state = "disabled"
+    success_available = bool(success_servers)
+    missing_available = bool(missing_servers)
+    rejection_available = bool(rejection_servers)
+    success_state = _state(success_available, success_inactive)
+    missing_state = _state(missing_available, missing_inactive)
+    rejection_state = _state(rejection_available, rejection_inactive)
+    shared_detail = "; ".join(sorted(set(details)))[:300]
 
     if success_state == "disabled" and not success_capability_disabled and not success_configured:
         success_detail = "Caddy access collector is not configured"
     elif success_state == "disabled":
         success_detail = "mTLS success monitoring capability is disabled"
     elif success_state == "unavailable":
-        success_detail = "; ".join(sorted(set(details)))[:300] or "Caddy access collector is unavailable"
+        success_detail = shared_detail or "Caddy access collector is unavailable"
     else:
         success_detail = ""
+
+    if missing_state == "disabled" and not missing_capability_disabled and not missing_configured:
+        missing_detail = "Caddy access collector is not configured"
+    elif missing_state == "disabled":
+        missing_detail = "mTLS missing-certificate monitoring capability is disabled"
+    elif missing_state == "unavailable":
+        missing_detail = shared_detail or "Caddy access collector is unavailable"
+    else:
+        missing_detail = ""
 
     if rejection_state == "disabled" and not rejection_capability_disabled and not rejection_configured:
         rejection_detail = "Caddy runtime collector is not configured"
     elif rejection_state == "disabled":
         rejection_detail = "mTLS rejection monitoring capability is disabled"
     elif rejection_state == "unavailable":
-        rejection_detail = "; ".join(sorted(set(details)))[:300] or "Caddy runtime collector is unavailable"
+        rejection_detail = shared_detail or "Caddy runtime collector is unavailable"
     else:
         rejection_detail = ""
 
-    available = success_available or rejection_available
+    available = success_available or missing_available or rejection_available
     detail = ""
     if not available:
-        detail = success_detail if success_state == "unavailable" else rejection_detail
+        detail = success_detail if success_state == "unavailable" else missing_detail
         if not detail:
-            detail = "No explicit active mTLS success or rejection instrumentation"
+            detail = rejection_detail
+        if not detail:
+            detail = "No explicit active mTLS success, missing-certificate or rejection instrumentation"
     return {
         "available": available,
         "success_available": success_available,
+        "missing_available": missing_available,
         "rejection_available": rejection_available,
         "success_state": success_state,
+        "missing_state": missing_state,
         "rejection_state": rejection_state,
         "success_configured": success_configured,
+        "missing_configured": missing_configured,
         "rejection_configured": rejection_configured,
-        "configured": success_configured or rejection_configured,
+        "configured": success_configured or missing_configured or rejection_configured,
         "success_servers": success_servers,
+        "missing_servers": missing_servers,
         "rejection_servers": rejection_servers,
         "success_detail": success_detail,
+        "missing_detail": missing_detail,
         "rejection_detail": rejection_detail,
         "detail": detail,
     }
@@ -330,7 +394,9 @@ async def overview(
         source_params,
     )
     telemetry = {row["source"]: int(row["c"] or 0) for row in source_rows}
-    mtls_availability = await _mtls_availability(db, telemetry)
+    mtls_availability = await _mtls_availability(
+        db, server_id or "all", int(getattr(settings, "heartbeat_online_seconds", 90))
+    )
 
     def metric(
         metric_id: str,
@@ -399,6 +465,11 @@ async def overview(
             "successfulMtlsAuthentications", "Successful mTLS Authentications",
             current.get("mtls_success", 0), previous.get("mtls_success", 0),
             [b["mtls_success"] for b in series], "positive",
+        ),
+        "missingClientCertificates": metric(
+            "missingClientCertificates", "Missing Client Certificate",
+            current.get("mtls_missing", 0), previous.get("mtls_missing", 0),
+            [b["mtls_missing"] for b in series], "danger",
         ),
         "rejectedMtlsConnections": metric(
             "rejectedMtlsConnections", "Rejected mTLS Handshakes",
@@ -798,7 +869,11 @@ async def _caddy_percentile(
 
 
 async def caddy_analytics(
-    db: Database, server_id: Optional[str], window: TimeWindow, domain: Optional[str] = "all"
+    db: Database,
+    server_id: Optional[str],
+    window: TimeWindow,
+    domain: Optional[str] = "all",
+    online_seconds: int = 90,
 ) -> Dict[str, Any]:
     where, params = _where(window, server_id)
     domain_clause = ""
@@ -817,6 +892,7 @@ async def caddy_analytics(
                SUM(CASE WHEN auth_outcome IN ('failure','denied') OR http_status=401 THEN 1 ELSE 0 END) AS auth_failures,
                SUM(CASE WHEN classification LIKE 'mTLS %' AND action='blocked' THEN 1 ELSE 0 END) AS mtls,
                SUM(CASE WHEN classification = 'mTLS authentication success' OR (auth_method = 'mtls-cert' AND auth_outcome = 'success') THEN 1 ELSE 0 END) AS mtls_success,
+               SUM(CASE WHEN classification = 'mTLS missing client certificate' THEN 1 ELSE 0 END) AS missing_certificates,
                SUM(CASE WHEN classification='Country restriction' THEN 1 ELSE 0 END) AS country_restrictions,
                AVG(response_time_ms) AS avg_ms
         FROM events WHERE {where_full} AND source='Caddy'
@@ -832,7 +908,7 @@ async def caddy_analytics(
     total = int(s.get("total", 0) or 0)
     mtls_count = int(mtls_row["c"] or 0) if mtls_row else 0
     mtls_available = await _mtls_availability(
-        db, {"Caddy": total, "mTLS": mtls_count}
+        db, server_id or "all", int(online_seconds)
     )
     mtls_category_rows = await db.fetchall(
         f"SELECT classification, COUNT(*) AS c FROM events WHERE {where_full} "
@@ -968,6 +1044,7 @@ async def caddy_analytics(
             "uniqueVisitors": int(s.get("visitors", 0) or 0),
             "authFailures": int(s.get("auth_failures", 0) or 0),
             "mtlsRejections": int(mtls_row["c"] or 0) if mtls_row else 0,
+            "missingClientCertificates": int(s.get("missing_certificates", 0) or 0),
             "successfulMtlsAuthentications": int(s.get("mtls_success", 0) or 0),
             "countryRestrictions": int(s.get("country_restrictions", 0) or 0),
             "avgResponseTimeMs": round(float(s.get("avg_ms") or 0.0), 1),
@@ -1034,10 +1111,13 @@ async def caddy_analytics(
         ],
         "mtlsMonitoringAvailable": bool(mtls_available["rejection_available"]),
         "mtlsSuccessMonitoringAvailable": bool(mtls_available["success_available"]),
+        "mtlsMissingMonitoringAvailable": bool(mtls_available["missing_available"]),
         "mtlsRejectionMonitoringAvailable": bool(mtls_available["rejection_available"]),
         "mtlsSuccessState": mtls_available.get("success_state", "unavailable"),
+        "mtlsMissingState": mtls_available.get("missing_state", "unavailable"),
         "mtlsRejectionState": mtls_available.get("rejection_state", "unavailable"),
         "mtlsSuccessDetail": mtls_available.get("success_detail", ""),
+        "mtlsMissingDetail": mtls_available.get("missing_detail", ""),
         "mtlsRejectionDetail": mtls_available.get("rejection_detail", ""),
         "mtlsAvailabilityDetail": mtls_available.get("detail", ""),
         "recentRequests": recent,
