@@ -50,6 +50,7 @@ const STAT_META: Record<
   uniqueSourceIps: { icon: Network, stroke: '#818cf8', fill: 'rgba(129, 140, 248, 0.18)' },
   countriesDetected: { icon: Globe, stroke: '#22d3ee', fill: 'rgba(34, 211, 238, 0.18)' },
   failedAuthAttempts: { icon: KeyRound, stroke: '#f59e0b', fill: 'rgba(245, 158, 11, 0.18)' },
+  successfulMtlsAuthentications: { icon: ShieldCheck, stroke: '#10b981', fill: 'rgba(16, 185, 129, 0.18)' },
   rejectedMtlsConnections: { icon: Lock, stroke: '#f43f5e', fill: 'rgba(244, 63, 94, 0.18)' },
   onlineVpsServers: { icon: Server, stroke: '#10b981', fill: 'rgba(16, 185, 129, 0.18)' },
 };
@@ -58,7 +59,8 @@ const StatCard: React.FC<{
   metric: StatMetric;
   meta: { icon: React.ComponentType<{ className?: string }>; stroke: string; fill: string };
   unavailable?: boolean;
-}> = ({ metric, meta, unavailable = false }) => {
+  unavailableReason?: string;
+}> = ({ metric, meta, unavailable = false, unavailableReason }) => {
   const Icon = meta.icon;
   const sparkData = metric.trend.map((val, idx) => ({ idx, val }));
   const isUp = metric.changePercent >= 0;
@@ -104,7 +106,7 @@ const StatCard: React.FC<{
             }`}
           >
             {unavailable ? (
-              <span>mTLS collector unavailable</span>
+              <span>{unavailableReason || 'No telemetry'}</span>
             ) : (
               <>
                 {metric.id !== 'onlineVpsServers' &&
@@ -180,7 +182,7 @@ export default function OverviewPage() {
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-          {Array.from({ length: 8 }).map((_, i) => (
+          {Array.from({ length: 9 }).map((_, i) => (
             <div key={i} className="soc-panel rounded-xl h-28 animate-pulse" />
           ))}
         </div>
@@ -195,10 +197,35 @@ export default function OverviewPage() {
     .slice(0, 8);
 
   const maxCountryCount = Math.max(1, data.topCountries[0]?.totalEvents || 1);
+  const mtlsAvailability = data.telemetryAvailability?.mtls;
+  const mtlsSuccessState =
+    mtlsAvailability?.success_state ||
+    (mtlsAvailability?.success_available === true ? 'active' : undefined);
+  const mtlsRejectionState =
+    mtlsAvailability?.rejection_state ||
+    (mtlsAvailability?.rejection_available === true ? 'active' : undefined);
+  const mtlsSuccessAvailable =
+    mtlsAvailability?.success_available === true || mtlsSuccessState === 'active';
+  const mtlsRejectionAvailable =
+    mtlsAvailability?.rejection_available === true || mtlsRejectionState === 'active';
+  const successUnavailable = Boolean(mtlsAvailability) && !mtlsSuccessAvailable;
+  const rejectionUnavailable = Boolean(mtlsAvailability) && !mtlsRejectionAvailable;
+  const successUnavailableReason =
+    mtlsSuccessState === 'disabled'
+      ? 'Success monitoring disabled'
+      : mtlsSuccessState === 'unavailable'
+      ? 'Caddy access collector unavailable'
+      : undefined;
+  const rejectionUnavailableReason =
+    mtlsRejectionState === 'disabled'
+      ? 'Rejection monitoring disabled'
+      : mtlsRejectionState === 'unavailable'
+      ? 'Caddy runtime collector unavailable'
+      : undefined;
 
   return (
     <div className="space-y-5">
-      {/* 8 Enterprise KPI Statistic Cards */}
+      {/* Enterprise KPI statistic cards */}
       <section aria-label="Key security statistics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         {(Object.keys(data.stats) as Array<keyof OverviewData['stats']>).map((key) => (
           <StatCard
@@ -206,8 +233,13 @@ export default function OverviewPage() {
             metric={data.stats[key]}
             meta={STAT_META[key]}
             unavailable={
-              key === 'rejectedMtlsConnections' &&
-              data.telemetryAvailability?.mtls?.rejection_available === false
+              (key === 'successfulMtlsAuthentications' && successUnavailable) ||
+              (key === 'rejectedMtlsConnections' && rejectionUnavailable)
+            }
+            unavailableReason={
+              key === 'successfulMtlsAuthentications'
+                ? successUnavailableReason
+                : rejectionUnavailableReason
             }
           />
         ))}
@@ -217,7 +249,7 @@ export default function OverviewPage() {
       {data.telemetry && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
           <span className="font-medium text-slate-600 dark:text-slate-300">Observed telemetry:</span>
-          {(['Caddy', 'Linux firewall', 'SSH', 'Fail2Ban', 'mTLS'] as const).map((source) => {
+          {(['Caddy', 'Linux firewall', 'SSH', 'Fail2Ban'] as const).map((source) => {
             const count = data.telemetry?.[source] || 0;
             return (
               <span key={source} className={count === 0 ? 'text-amber-600 dark:text-amber-400' : ''}>
@@ -225,6 +257,22 @@ export default function OverviewPage() {
               </span>
             );
           })}
+          <span className={mtlsSuccessAvailable ? '' : 'text-amber-600 dark:text-amber-400'}>
+            mTLS success{' '}
+            {mtlsSuccessAvailable
+              ? `${formatCompactNumber(data.stats.successfulMtlsAuthentications.value)} events`
+              : mtlsSuccessState === 'unavailable'
+              ? 'collector unavailable'
+              : 'monitoring disabled'}
+          </span>
+          <span className={mtlsRejectionAvailable ? '' : 'text-amber-600 dark:text-amber-400'}>
+            mTLS rejections{' '}
+            {mtlsRejectionAvailable
+              ? `${formatCompactNumber(data.stats.rejectedMtlsConnections.value)} events`
+              : mtlsRejectionState === 'unavailable'
+              ? 'collector unavailable'
+              : 'monitoring disabled'}
+          </span>
         </div>
       )}
 

@@ -131,7 +131,7 @@ Verification additions:
 
 | Check | Result |
 | --- | --- |
-| Backend tests | 36 passed |
+| Backend tests | 37 passed |
 | Agent tests | 27 passed |
 | Frontend tests | 11 passed |
 | Caddy trust fixture | passed |
@@ -157,4 +157,12 @@ Remaining limitation: stock Caddy installations may not emit explicit CRL/revoca
 - [x] Production access-log filter excludes all request/response headers and certificate metadata.
 - [x] Caddy boolean certificate-authentication marker and privacy-safe filter configuration documented.
 
-Verification: backend **36 passed**, agent **27 passed**, frontend **11 passed**, Playwright **4 passed / 1 screenshot-generation skipped**, Caddy fixture and single-container Docker health passed.
+## Dashboard mTLS Reporting Fix
+
+- [x] Successful mTLS reporting is driven by classification/authentication evidence, not `source=mTLS`.
+- [x] Overview and Caddy Analytics expose successful mTLS authentication metrics while access events remain `source=Caddy`.
+- [x] Frontend success and rejection availability are independent; success monitoring can be active while rejection monitoring is disabled.
+- [x] Disabled monitoring is distinguished from a configured but unhealthy collector.
+- [x] Production-shaped regression test covers access success monitoring active, rejection monitoring disabled and `caddy_runtime` absent with 412 successful requests.
+
+Verification: backend **37 passed**, agent **27 passed**, frontend **11 passed**, Playwright **4 passed / 1 screenshot-generation skipped**, Caddy fixture and single-container Docker health passed.

@@ -532,6 +532,7 @@ export function buildMockOverview(
   const uniqueSourceIps = Math.max(18, Math.round(14820 * Math.pow(scale, 0.62)));
   const countriesDetected = Math.min(84, Math.max(12, Math.round(47 * Math.pow(scale, 0.22))));
   const failedAuthAttempts = Math.max(9, Math.round(blockedConnections * 0.24));
+  const successfulMtlsAuthentications = Math.max(1, Math.round(allowedConnections * 0.02));
   const rejectedMtlsConnections = Math.max(4, Math.round(blockedConnections * 0.115));
   const onlineCount =
     serverId === 'all'
@@ -817,6 +818,15 @@ export function buildMockOverview(
         trend: makeTrend(failedAuthAttempts / 12, 0.25),
         sentiment: 'warning',
       },
+      successfulMtlsAuthentications: {
+        id: 'successfulMtlsAuthentications',
+        label: 'Successful mTLS Authentications',
+        value: successfulMtlsAuthentications,
+        previousValue: Math.round(successfulMtlsAuthentications * 0.94),
+        changePercent: 6.4,
+        trend: makeTrend(successfulMtlsAuthentications / 12, 0.12),
+        sentiment: 'positive',
+      },
       rejectedMtlsConnections: {
         id: 'rejectedMtlsConnections',
         label: 'Rejected mTLS Handshakes',
@@ -847,6 +857,24 @@ export function buildMockOverview(
     authFailureTrend,
     eventCategories,
     topIsps,
+    telemetry: {
+      Caddy: totalRequests,
+      'Linux firewall': blockedConnections,
+      SSH: failedAuthAttempts,
+      'Fail2Ban': Math.round(blockedConnections * 0.03),
+      mTLS: rejectedMtlsConnections,
+    },
+    telemetryAvailability: {
+      mtls: {
+        available: true,
+        success_available: true,
+        rejection_available: true,
+        success_state: 'active' as const,
+        rejection_state: 'active' as const,
+        configured: true,
+        detail: 'Demo telemetry',
+      },
+    },
   };
 }
 
@@ -884,6 +912,7 @@ export function buildMockCaddyAnalytics(
       deniedRequests,
       uniqueVisitors: Math.max(24, Math.round(8940 * Math.pow(scale, 0.65))),
       authFailures: Math.max(5, Math.round(deniedRequests * 0.22)),
+      successfulMtlsAuthentications: Math.max(1, Math.round(allowedRequests * 0.018)),
       mtlsRejections: Math.max(3, Math.round(deniedRequests * 0.19)),
       countryRestrictions: Math.max(8, Math.round(deniedRequests * 0.34)),
       avgResponseTimeMs: Math.round(24 + rand() * 14),
@@ -950,6 +979,9 @@ export function buildMockCaddyAnalytics(
     ],
     mtlsMonitoringAvailable: true,
     mtlsSuccessMonitoringAvailable: true,
+    mtlsRejectionMonitoringAvailable: true,
+    mtlsSuccessState: 'active' as const,
+    mtlsRejectionState: 'active' as const,
     suspiciousPatterns: [
       { id: 'sp-1', pattern: 'Dotfile & secret discovery (/.env, /.git/config)', category: 'Credential Probe', hits: Math.max(12, Math.round(deniedRequests * 0.21)), uniqueIps: Math.max(4, Math.round(284 * scale)), samplePath: '/.env', actionTaken: '403 Policy Drop' },
       { id: 'sp-2', pattern: 'Path traversal sequence (../, %2e%2e/)', category: 'Directory Traversal', hits: Math.max(8, Math.round(deniedRequests * 0.14)), uniqueIps: Math.max(3, Math.round(142 * scale)), samplePath: '/cgi-bin/.%2e/.%2e/etc/passwd', actionTaken: '403 Blocked' },

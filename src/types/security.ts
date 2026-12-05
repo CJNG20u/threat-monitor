@@ -124,6 +124,7 @@ export interface OverviewData {
     uniqueSourceIps: StatMetric;
     countriesDetected: StatMetric;
     failedAuthAttempts: StatMetric;
+    successfulMtlsAuthentications: StatMetric;
     rejectedMtlsConnections: StatMetric;
     onlineVpsServers: StatMetric;
   };
@@ -143,6 +144,12 @@ export interface OverviewData {
       available: boolean;
       success_available?: boolean;
       rejection_available?: boolean;
+      success_state?: 'active' | 'disabled' | 'unavailable';
+      rejection_state?: 'active' | 'disabled' | 'unavailable';
+      success_configured?: boolean;
+      rejection_configured?: boolean;
+      success_detail?: string;
+      rejection_detail?: string;
       configured: boolean;
       detail?: string;
     };
@@ -242,6 +249,7 @@ export interface CaddyAnalyticsData {
     deniedRequests: number;
     uniqueVisitors: number;
     authFailures: number;
+    successfulMtlsAuthentications: number;
     mtlsRejections: number;
     countryRestrictions: number;
     avgResponseTimeMs: number;
@@ -256,6 +264,11 @@ export interface CaddyAnalyticsData {
   mtlsCategories?: DistributionItem[];
   mtlsMonitoringAvailable?: boolean;
   mtlsSuccessMonitoringAvailable?: boolean;
+  mtlsRejectionMonitoringAvailable?: boolean;
+  mtlsSuccessState?: 'active' | 'disabled' | 'unavailable';
+  mtlsRejectionState?: 'active' | 'disabled' | 'unavailable';
+  mtlsSuccessDetail?: string;
+  mtlsRejectionDetail?: string;
   mtlsAvailabilityDetail?: string;
   suspiciousPatterns: {
     id: string;

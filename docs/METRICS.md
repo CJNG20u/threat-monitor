@@ -15,6 +15,7 @@ if the previous window is empty, percentage change is `0`.
 | Unique Source IPs | Distinct observed source IPs across all events. |
 | Countries Detected | Distinct non-`XX` GeoIP country codes. |
 | Failed Auth Attempts | SSH authentication failures + explicit Caddy HTTP authentication failures (401/evidence). |
+| Successful mTLS Authentications | Events with classification `mTLS authentication success` or explicit client-certificate success authentication fields. Counted from classification/authentication evidence, never from `source=mTLS` alone. Access-log events remain `source=Caddy` and stay in Observed HTTP Requests. |
 | Rejected mTLS Handshakes | Events classified with explicit mTLS certificate failure evidence (`missing`, `invalid`, `expired`, `revoked`, hostname mismatch, or generic mTLS rejection). Generic TLS handshake errors are not included. |
 | Online VPS Servers | Configured servers whose last heartbeat is within `HEARTBEAT_ONLINE_SECONDS` (default 90 s). The displayed “% healthy” is online/total. |
 
@@ -22,7 +23,11 @@ Trends are actual per-bucket counts. The online-server sparkline reflects the
 current health value, not a historical claim. The Overview API also returns a
 `telemetry` source count map; zeros are labeled “not observed” in the UI so
 unavailable telemetry is distinguishable from an unobserved-but-configured
-source. Collector availability is shown separately on the VPS page.
+source. Collector availability is shown separately on the VPS page. mTLS success and
+rejection monitoring expose independent `success_available` /
+`rejection_available` flags plus `active`, `disabled` and `unavailable` states,
+so a disabled capability is not confused with an unhealthy collector or with
+active monitoring that observed zero events.
 
 ## Caddy analytics
 
@@ -33,6 +38,9 @@ source. Collector availability is shown separately on the VPS page.
 - **Unique visitors** — distinct Caddy source IPs.
 - **Auth failures** — Caddy events with explicit `auth_outcome` failure/denied
   or HTTP 401.
+- **Successful mTLS** — HTTP requests with explicit client-certificate
+  authentication evidence (classification `mTLS authentication success`), not
+  inferred from HTTP status, response headers or `source=mTLS`.
 - **mTLS rejections** — explicit mTLS certificate-failure events in the window. Successful client certificate events and certificate failure categories are shown separately. The Caddy page displays `No telemetry` when the Caddy collector is unavailable or when the agent has not explicitly enabled the relevant mTLS capability flag, distinct from active monitoring with zero failures. Success monitoring and rejection monitoring are reported independently. Ordinary HTTP events do not make mTLS telemetry “available.”
 - **Country restrictions** — only events explicitly classified as country
   restrictions from reliable evidence; a 403 is not automatically counted.

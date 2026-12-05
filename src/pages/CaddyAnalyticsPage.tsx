@@ -55,8 +55,21 @@ export default function CaddyAnalyticsPage() {
   }
 
   const p = settings.privacyMode;
-  const mtlsAnyAvailable =
-    data.mtlsMonitoringAvailable === true || data.mtlsSuccessMonitoringAvailable === true;
+  const mtlsSuccessState =
+    data.mtlsSuccessState ||
+    (data.mtlsSuccessMonitoringAvailable === true ? 'active' : undefined);
+  const mtlsRejectionState =
+    data.mtlsRejectionState ||
+    (data.mtlsMonitoringAvailable === true || data.mtlsRejectionMonitoringAvailable === true
+      ? 'active'
+      : undefined);
+  const mtlsSuccessActive =
+    data.mtlsSuccessMonitoringAvailable === true || mtlsSuccessState === 'active';
+  const mtlsRejectionActive =
+    data.mtlsMonitoringAvailable === true ||
+    data.mtlsRejectionMonitoringAvailable === true ||
+    mtlsRejectionState === 'active';
+  const mtlsAnyAvailable = mtlsSuccessActive || mtlsRejectionActive;
   const s = data.summary;
 
   return (
@@ -92,18 +105,35 @@ export default function CaddyAnalyticsPage() {
       </div>
 
       {/* Summary KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         {[
           { label: 'Total HTTP Requests', val: formatCompactNumber(s.totalRequests), sub: `${s.requestsPerSecond} req/s` },
           { label: 'Allowed / Denied', val: formatCompactNumber(s.allowedRequests), sub: `${formatCompactNumber(s.deniedRequests)} denied`, accent: 'text-emerald-600 dark:text-emerald-400' },
           { label: 'Unique Visitors', val: formatCompactNumber(s.uniqueVisitors), sub: `${formatCompactNumber(s.countryRestrictions)} geo-restricted` },
           {
-            label: 'mTLS & Auth Rejects',
-            val: data.mtlsMonitoringAvailable === false ? 'No telemetry' : formatCompactNumber(s.mtlsRejections),
+            label: 'Successful mTLS',
+            val: mtlsSuccessActive ? formatCompactNumber(s.successfulMtlsAuthentications) : 'No telemetry',
             sub:
-              data.mtlsMonitoringAvailable === false
-                ? 'Caddy mTLS collector unavailable'
-                : `${formatCompactNumber(s.authFailures)} HTTP auth fail`,
+              mtlsSuccessState === 'disabled'
+                ? 'Success monitoring disabled'
+                : mtlsSuccessState === 'unavailable'
+                ? 'Caddy access collector unavailable'
+                : mtlsSuccessActive
+                ? 'Verified client authentication'
+                : 'Success monitoring disabled',
+            accent: 'text-emerald-600 dark:text-emerald-400',
+          },
+          {
+            label: 'mTLS & Auth Rejects',
+            val: mtlsRejectionActive ? formatCompactNumber(s.mtlsRejections) : 'No telemetry',
+            sub:
+              mtlsRejectionState === 'disabled'
+                ? 'Rejection monitoring disabled'
+                : mtlsRejectionState === 'unavailable'
+                ? 'Caddy runtime collector unavailable'
+                : mtlsRejectionActive
+                ? `${formatCompactNumber(s.authFailures)} HTTP auth fail`
+                : 'Rejection monitoring disabled',
             accent: 'text-red-500 dark:text-red-400',
           },
           { label: 'Response Time', val: `${s.avgResponseTimeMs} ms`, sub: `p95: ${s.p95ResponseTimeMs} ms`, accent: 'text-cyan-600 dark:text-cyan-400' },
@@ -126,12 +156,10 @@ export default function CaddyAnalyticsPage() {
           </h3>
           <span className="text-[11px] text-slate-500">
             {mtlsAnyAvailable ? 'Active monitoring' : 'No telemetry'}
-            {mtlsAnyAvailable && data.mtlsMonitoringAvailable === false
-              ? ' · rejection monitoring unavailable'
-              : ''}
-            {mtlsAnyAvailable && data.mtlsSuccessMonitoringAvailable === false
-              ? ' · success monitoring unavailable'
-              : ''}
+            {mtlsSuccessState === 'disabled' ? ' · success monitoring disabled' : ''}
+            {mtlsSuccessState === 'unavailable' ? ' · success collector unavailable' : ''}
+            {mtlsRejectionState === 'disabled' ? ' · rejection monitoring disabled' : ''}
+            {mtlsRejectionState === 'unavailable' ? ' · rejection collector unavailable' : ''}
           </span>
         </div>
         {!mtlsAnyAvailable ? (
