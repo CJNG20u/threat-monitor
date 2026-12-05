@@ -122,6 +122,34 @@ for (const width of PHONE_WIDTHS) {
   });
 }
 
+test('mobile KPI values use the semantic metric palette', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enableDemoMode(page);
+  await page.goto('/');
+  await expect(page.getByTestId('mobile-kpi-grid')).toBeVisible();
+  const metrics = [
+    'totalRequests',
+    'blockedConnections',
+    'uniqueSourceIps',
+    'failedAuthAttempts',
+    'successfulMtlsAuthentications',
+    'missingClientCertificates',
+  ];
+  const colors = await Promise.all(
+    metrics.map((metric) =>
+      page
+        .locator(`[data-metric="${metric}"] [data-testid="mobile-kpi-value"]`)
+        .evaluate((element) => getComputedStyle(element).color)
+    )
+  );
+  expect(new Set(colors).size).toBe(6);
+  const stripColors = await page
+    .getByTestId('mobile-summary-strip')
+    .locator('span.font-mono')
+    .evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
+  expect(new Set(stripColors).size).toBe(2);
+});
+
 test('mobile drawer exposes global filters and map controls expand', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await enableDemoMode(page);

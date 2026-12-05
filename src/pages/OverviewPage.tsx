@@ -146,26 +146,53 @@ const StatCard: React.FC<{
 const MOBILE_KPI_KEYS: Array<{
   key: keyof OverviewData['stats'];
   label: string;
+  tone: string;
 }> = [
-  { key: 'totalRequests', label: 'HTTP Requests' },
-  { key: 'blockedConnections', label: 'Blocked Events' },
-  { key: 'uniqueSourceIps', label: 'Unique Source IPs' },
-  { key: 'failedAuthAttempts', label: 'Failed Auth' },
-  { key: 'successfulMtlsAuthentications', label: 'mTLS Success' },
-  { key: 'missingClientCertificates', label: 'Missing Certificate' },
+  {
+    key: 'totalRequests',
+    label: 'HTTP Requests',
+    tone: 'text-cyan-700 dark:text-cyan-400',
+  },
+  {
+    key: 'blockedConnections',
+    label: 'Blocked Events',
+    tone: 'text-red-600 dark:text-red-400',
+  },
+  {
+    key: 'uniqueSourceIps',
+    label: 'Unique Source IPs',
+    tone: 'text-violet-600 dark:text-violet-400',
+  },
+  {
+    key: 'failedAuthAttempts',
+    label: 'Failed Auth',
+    tone: 'text-amber-700 dark:text-amber-400',
+  },
+  {
+    key: 'successfulMtlsAuthentications',
+    label: 'mTLS Success',
+    tone: 'text-emerald-700 dark:text-emerald-400',
+  },
+  {
+    key: 'missingClientCertificates',
+    label: 'Missing Certificate',
+    tone: 'text-rose-600 dark:text-rose-400',
+  },
 ];
 
 const MobileStatCard: React.FC<{
   metric: StatMetric;
   label: string;
   meta: { icon: React.ComponentType<{ className?: string }>; stroke: string; fill: string };
+  tone: string;
   unavailable?: boolean;
   unavailableReason?: string;
-}> = ({ metric, label, meta, unavailable = false, unavailableReason }) => {
+}> = ({ metric, label, meta, tone, unavailable = false, unavailableReason }) => {
   const Icon = meta.icon;
   return (
     <div
       data-testid="mobile-kpi-card"
+      data-metric={metric.id}
       className="soc-panel rounded-lg px-2.5 py-2 h-20 flex flex-col justify-between min-w-0"
       title={unavailable ? unavailableReason || 'No telemetry' : metric.label}
     >
@@ -173,11 +200,16 @@ const MobileStatCard: React.FC<{
         <span className="text-[9.5px] leading-[1.15] font-medium text-slate-500 dark:text-slate-400 line-clamp-2">
           {label}
         </span>
-        <Icon className="w-3.5 h-3.5 mt-0.5 text-slate-400 dark:text-slate-500 shrink-0" />
+        <Icon
+          className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
+            unavailable ? 'text-amber-600 dark:text-amber-400' : tone
+          }`}
+        />
       </div>
       <div
+        data-testid="mobile-kpi-value"
         className={`font-mono tabular-nums text-[17px] leading-none font-semibold truncate ${
-          unavailable ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'
+          unavailable ? 'text-amber-600 dark:text-amber-400' : tone
         }`}
       >
         {unavailable ? 'N/A' : formatCompactNumber(metric.value)}
@@ -284,7 +316,7 @@ export default function OverviewPage() {
         aria-label="Mobile security statistics"
         className="md:hidden grid grid-cols-3 gap-2"
       >
-        {MOBILE_KPI_KEYS.map(({ key, label }) => {
+        {MOBILE_KPI_KEYS.map(({ key, label, tone }) => {
           const unavailable =
             (key === 'successfulMtlsAuthentications' && successUnavailable) ||
             (key === 'missingClientCertificates' && missingUnavailable);
@@ -300,6 +332,7 @@ export default function OverviewPage() {
               metric={data.stats[key]}
               label={label}
               meta={STAT_META[key]}
+              tone={tone}
               unavailable={unavailable}
               unavailableReason={reason}
             />
@@ -315,14 +348,14 @@ export default function OverviewPage() {
       >
         <div className="flex-1 min-w-0">
           <span className="text-slate-500 dark:text-slate-400">Allowed Events</span>
-          <span className="ml-1.5 font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+          <span className="ml-1.5 font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
             {formatCompactNumber(data.stats.allowedConnections.value)}
           </span>
         </div>
         <div className="w-px self-stretch bg-slate-200 dark:bg-slate-800 mx-3" />
         <div className="flex-1 min-w-0">
           <span className="text-slate-500 dark:text-slate-400">Countries Detected</span>
-          <span className="ml-1.5 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+          <span className="ml-1.5 font-mono tabular-nums font-semibold text-cyan-700 dark:text-cyan-400">
             {formatCompactNumber(data.stats.countriesDetected.value)}
           </span>
         </div>
