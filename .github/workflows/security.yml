@@ -50,7 +50,7 @@ jobs:
           tags: xlab-threat-monitor:scan
           provenance: false
       - name: Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: xlab-threat-monitor:scan
           format: table
@@ -59,7 +59,7 @@ jobs:
           severity: HIGH,CRITICAL
           vuln-type: os,library
       - name: Generate CycloneDX SBOM
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: xlab-threat-monitor:scan
           format: cyclonedx
