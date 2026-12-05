@@ -107,6 +107,8 @@ secure.
 | `npm audit --omit=dev --audit-level=high` | 0 vulnerabilities |
 | Installer and maintenance script syntax | pass |
 | Benchmark | recorded in `docs/PERFORMANCE.md` |
+| GitHub Actions CI | pass |
+| Security scanning workflow (dependency audits, Trivy, SBOM) | pass |
 
 ## Open items before a stable release
 
@@ -120,8 +122,9 @@ These are not silently declared complete:
    external review or penetration test.
 4. **ARM64 image execution test.** The release workflow builds both architectures;
    it has not been executed on real ARM64 hardware in this environment.
-5. **Container scan result review.** The new Trivy workflow can fail on inherited
-   base-image CVEs; review and pin/update the base image before tagging.
+5. **Ongoing base-image review.** The current image scan passes after refreshing
+   Debian packages and removing unused Python tooling. Continue reviewing base
+   image updates before each tag; new CVEs can appear at any time.
 6. **Backup/restore drill on the real host.** Scripts exist and should be rehearsed
    with production-sized data and encrypted storage.
 7. **GeoIP scheduling.** Cron/systemd scheduling is documented; no scheduler is
@@ -174,6 +177,6 @@ image tag change, `docker compose up -d`, and a `/ready`/login/telemetry check.
 
 ## Release gate
 
-A stable release should not be tagged until items 1–5 above are closed and the
+A stable release should not be tagged until items 1–4 above are closed and the
 owner accepts the residual items. The repository is a **release candidate**, not
 an audited security product.
