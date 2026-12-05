@@ -96,6 +96,26 @@ async def test_event_ingestion_dedupe_and_redaction(client, app):
 
 
 @pytest.mark.asyncio
+async def test_caddy_sensitive_fields_are_redacted_and_queries_stripped(client):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    secret = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature"
+    event = event_payload(
+        http_path=f"/callback?access_token={secret}&q=value",
+        raw_log_summary=(
+            f"client_certificate_subject=CN=private-client client_certificate_serial=DEADBEEF "
+            f"Cookie: session=secret-cookie Authorization: Bearer {secret}"
+        ),
+        dedupe_key="redaction-mtls",
+    )
+    assert (await ingest(client, token, [event]))["json"]["accepted"] == 1
+    stored = (await client.get("/api/events?range=24h")).json()[0]
+    assert stored["httpPath"] == "/callback"
+    for value in (secret, "private-client", "DEADBEEF", "secret-cookie"):
+        assert value not in stored["rawLogSummary"]
+
+
+@pytest.mark.asyncio
 async def test_invalid_payload_and_future_timestamp(client):
     server = await create_server(client)
     enrolled = await enroll(client, server)
@@ -461,3 +481,50 @@ async def test_rate_limiter_expires_and_bounds_identities():
     # A new allow triggers periodic cleanup of every expired identity.
     assert limiter.allow("fresh-client")[0] is True
     assert limiter.tracked_keys <= 2
+
+
+@pytest.mark.asyncio
+async def test_mtls_categories_and_unavailable_state(client):
+    server = await create_server(client)
+    token = (await enroll(client, server))["agent_token"]
+    categories = [
+        "mTLS authentication success",
+        "mTLS certificate missing",
+        "mTLS certificate invalid",
+        "mTLS certificate expired",
+        "mTLS certificate revoked",
+        "mTLS hostname mismatch",
+    ]
+    events = []
+    for index, classification in enumerate(categories):
+        events.append(
+            event_payload(
+                source="mTLS",
+                classification=classification,
+                source_ip=f"203.0.113.{100 + index}",
+                destination_port=443,
+                protocol="TLS",
+                auth_method="mtls-cert",
+                dedupe_key=f"mtls-{index}",
+            )
+        )
+    assert (await ingest(client, token, events))["json"]["accepted"] == 6
+    overview = (await client.get("/api/overview?range=24h")).json()
+    assert overview["stats"]["totalRequests"]["label"] == "Observed HTTP Requests"
+    assert overview["stats"]["blockedConnections"]["label"] == "Blocked Events"
+    assert overview["stats"]["allowedConnections"]["label"] == "Allowed Events"
+    assert overview["stats"]["rejectedMtlsConnections"]["value"] == 5
+    assert overview["telemetryAvailability"]["mtls"]["available"] is True
+    caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["mtlsMonitoringAvailable"] is True
+    names = {item["name"] for item in caddy["mtlsCategories"]}
+    assert set(categories) == names
+
+
+@pytest.mark.asyncio
+async def test_mtls_unavailable_state_is_distinct_from_zero(client):
+    overview = (await client.get("/api/overview?range=24h")).json()
+    assert overview["stats"]["rejectedMtlsConnections"]["value"] == 0
+    assert overview["telemetryAvailability"]["mtls"]["available"] is False
+    caddy = (await client.get("/api/analytics/caddy?range=24h")).json()
+    assert caddy["mtlsMonitoringAvailable"] is False

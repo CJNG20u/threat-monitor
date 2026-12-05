@@ -38,13 +38,15 @@ file and set `caddy_runtime_files`.
 | Evidence | Classification | Notes |
 | --- | --- | --- |
 | 2xx/3xx without client-cert evidence | Allowed connection | Not proof of authentication |
-| 2xx with client certificate fingerprint | Successful authentication | Explicit mTLS evidence |
+| 2xx/3xx with client certificate fingerprint | mTLS authentication success | Explicit client-certificate evidence; never HTTP status alone |
 | 401 | HTTP authentication failure | Explicit HTTP auth challenge/failure |
 | 403 | HTTP request denied | Policy cause is not asserted |
 | 403/404 matching known probe paths | Suspicious HTTP request | Blocked for 403; suspicious for 404 |
 | 429 | Rate limit exceeded | Explicit rate-limit response |
-| 495/496 | mTLS rejection | Explicit certificate-required response |
-| Runtime log: client certificate failure | mTLS rejection | Only certificate-specific evidence |
+| 495/496 | mTLS certificate missing / invalid | Explicit certificate-required/verification response |
+| Runtime log: missing/invalid/expired/revoked client certificate | Specific mTLS certificate category | Only certificate-specific evidence |
+| Runtime log: certificate hostname mismatch | mTLS hostname mismatch | Only explicit name/SAN evidence |
+| Runtime log: client certificate verified | mTLS authentication success | Explicit runtime success evidence |
 | Runtime log: other TLS handshake error | TLS handshake failure (informational) | Never called mTLS |
 | Runtime log: explicit geographic policy denial | Country restriction | Only when Caddy says country/geo was denied |
 | 502/503/504 or explicit reverse-proxy failure | Reverse proxy failure | Informational, not an attack |
@@ -53,6 +55,27 @@ file and set `caddy_runtime_files`.
 
 Probe path patterns are conservative (dotfiles, traversal, WordPress/XML-RPC,
 actuator, CGI, `/etc/passwd`, common admin/phpMyAdmin paths).
+
+### mTLS evidence categories
+
+| Evidence | Classification |
+| --- | --- |
+| Access 2xx/3xx with client certificate fingerprint | `mTLS authentication success` |
+| Access 495 | `mTLS certificate missing` |
+| Access 496 | `mTLS certificate invalid` |
+| Runtime explicitly says no/missing client certificate | `mTLS certificate missing` |
+| Runtime explicitly says expired/not yet valid | `mTLS certificate expired` |
+| Runtime explicitly says revoked/CRL/revocation | `mTLS certificate revoked` |
+| Runtime explicitly says hostname/name/SAN mismatch | `mTLS hostname mismatch` |
+| Runtime client-certificate failure without a specific category | `mTLS certificate invalid` |
+| Generic TLS handshake failure without certificate evidence | `TLS handshake failure` |
+| Explicit Caddy geographic policy denial | `Country restriction` |
+
+HTTP 401 remains an HTTP authentication failure, not an mTLS failure. HTTP 403
+is not automatically geographic. An HTTP 200 without a client certificate is an
+allowed HTTP event, never an authentication success. Caddy runtime messages are
+used only to derive the allowlisted category; the raw journal message is never
+persisted or transmitted.
 
 400 requests are not “blocked” unless the status/evidence is a denial
 (401/403/405/429/495/496). A 404 probe is “suspicious”, not “blocked”.
@@ -163,6 +186,11 @@ double-counting when both sources are enabled and does not merge distinct events
 whose raw content differs.
 
 ## Redaction
+
+Caddy access summaries are reconstructed from allowlisted fields and never
+contain the raw JSON line, query parameters, certificate subjects/serials,
+cookies, authorization headers or JWTs. Caddy runtime events contain only the
+classification, peer address, timestamp and bounded generic evidence.
 
 Before transmission, the agent redacts:
 

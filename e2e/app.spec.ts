@@ -23,14 +23,14 @@ test('production mode shows an explicit disconnected state and no simulated tele
   await page.addInitScript(() => localStorage.clear());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'FastAPI Backend Unreachable' })).toBeVisible();
-  await expect(page.getByText('Total Incoming Requests')).toHaveCount(0);
+  await expect(page.getByText('Observed HTTP Requests')).toHaveCount(0);
   await expect(page.getByRole('img', { name: 'Interactive global cybersecurity threat map' })).toHaveCount(0);
 });
 
 test('demonstration mode preserves the dashboard, real map component and fleet UI', async ({ page }) => {
   await enableDemoMode(page);
   await page.goto('/');
-  await expect(page.getByText('Total Incoming Requests')).toBeVisible();
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
   const map = page.getByRole('img', { name: 'Interactive global cybersecurity threat map' });
   await expect(map).toBeVisible();
   const countryPaths = map.locator('path');
@@ -51,7 +51,7 @@ test('demonstration mode preserves the dashboard, real map component and fleet U
 test('privacy mode masks source IPs in the visible interface', async ({ page }) => {
   await enableDemoMode(page);
   await page.goto('/');
-  await expect(page.getByText('Total Incoming Requests')).toBeVisible();
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
   await page.getByRole('button', { name: 'Privacy', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Privacy On', exact: true })).toBeVisible();
   await expect(page.getByText('Privacy Mode enabled', { exact: false })).toBeVisible();

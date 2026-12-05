@@ -17,7 +17,7 @@ test.describe('documentation screenshots', () => {
     );
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/');
-    await expect(page.getByText('Total Incoming Requests')).toBeVisible();
+    await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
     await page.waitForTimeout(1_000);
     await page.screenshot({ path: 'docs/screenshots/overview.png', fullPage: true });
 

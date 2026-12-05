@@ -8,6 +8,7 @@ invented.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -25,6 +26,12 @@ CLASSIFICATION_COLORS = {
     "Firewall blocked connection": "#ef4444",
     "SSH authentication failure": "#f97316",
     "mTLS rejection": "#e11d48",
+    "mTLS authentication success": "#10b981",
+    "mTLS certificate missing": "#ef4444",
+    "mTLS certificate invalid": "#dc2626",
+    "mTLS certificate expired": "#b91c1c",
+    "mTLS certificate revoked": "#7f1d1d",
+    "mTLS hostname mismatch": "#f97316",
     "Country restriction": "#a855f7",
     "Suspicious HTTP request": "#f59e0b",
     "Possible port scan": "#38bdf8",
@@ -89,7 +96,7 @@ async def _summary_counts(
           COUNT(DISTINCT source_ip) AS unique_ips,
           COUNT(DISTINCT CASE WHEN country_code != 'XX' THEN country_code END) AS countries,
           COALESCE(SUM(CASE WHEN classification = 'SSH authentication failure' THEN 1 ELSE 0 END), 0) AS ssh_failed,
-          COALESCE(SUM(CASE WHEN classification = 'mTLS rejection' THEN 1 ELSE 0 END), 0) AS mtls_rejected,
+          COALESCE(SUM(CASE WHEN classification LIKE 'mTLS %' AND action = 'blocked' THEN 1 ELSE 0 END), 0) AS mtls_rejected,
           COALESCE(SUM(CASE WHEN source = 'Caddy' AND (auth_outcome IN ('failure','denied') OR http_status = 401) THEN 1 ELSE 0 END), 0) AS http_auth_failed
         FROM events WHERE {where}
         """,
@@ -112,7 +119,7 @@ async def _bucket_series(
           COALESCE(SUM(CASE WHEN action = 'allowed' THEN 1 ELSE 0 END), 0) AS allowed,
           COALESCE(SUM(CASE WHEN source = 'Caddy' THEN 1 ELSE 0 END), 0) AS caddy,
           COALESCE(SUM(CASE WHEN classification = 'SSH authentication failure' THEN 1 ELSE 0 END), 0) AS ssh_failed,
-          COALESCE(SUM(CASE WHEN classification = 'mTLS rejection' THEN 1 ELSE 0 END), 0) AS mtls_rejected,
+          COALESCE(SUM(CASE WHEN classification LIKE 'mTLS %' AND action = 'blocked' THEN 1 ELSE 0 END), 0) AS mtls_rejected,
           COALESCE(SUM(CASE WHEN source = 'Caddy' AND (auth_outcome IN ('failure','denied') OR http_status = 401) THEN 1 ELSE 0 END), 0) AS http_auth_failed,
           COUNT(DISTINCT source_ip) AS unique_ips,
           COUNT(DISTINCT CASE WHEN country_code != 'XX' THEN country_code END) AS countries
@@ -151,6 +158,52 @@ async def _bucket_series(
     return result
 
 
+async def _mtls_availability(
+    db: Database, source_counts: Optional[Dict[str, int]] = None
+) -> Dict[str, Any]:
+    """Return whether mTLS-capable Caddy telemetry is actually present.
+
+    A configured-but-inactive collector is unavailable. A collector that is
+    active with zero failures is available and should display zero, not
+    "No telemetry". Existing stored Caddy/mTLS events are also evidence.
+    """
+    rows = await db.fetchall("SELECT collector_status FROM servers")
+    configured = False
+    active = False
+    details: List[str] = []
+    for row in rows:
+        try:
+            statuses = json.loads(row["collector_status"] or "{}")
+        except (TypeError, ValueError):
+            statuses = {}
+        if not isinstance(statuses, dict):
+            continue
+        for name in ("caddy_access", "caddy_runtime"):
+            item = statuses.get(name)
+            if not isinstance(item, dict) or not item.get("configured"):
+                continue
+            configured = True
+            if item.get("active"):
+                active = True
+            elif item.get("detail"):
+                details.append(str(item["detail"])[:160])
+    if configured:
+        return {
+            "available": active,
+            "configured": True,
+            "detail": "" if active else ("; ".join(sorted(set(details)))[:300] or "Caddy collector inactive"),
+        }
+    if source_counts and (
+        int(source_counts.get("mTLS", 0) or 0) + int(source_counts.get("Caddy", 0) or 0)
+    ) > 0:
+        return {"available": True, "configured": True, "detail": "Observed stored Caddy/mTLS events"}
+    return {
+        "available": False,
+        "configured": False,
+        "detail": "No Caddy access/runtime collector has reported mTLS-capable telemetry",
+    }
+
+
 async def overview(
     db: Database, settings: Any, server_id: Optional[str], window: TimeWindow
 ) -> Dict[str, Any]:
@@ -183,6 +236,7 @@ async def overview(
         source_params,
     )
     telemetry = {row["source"]: int(row["c"] or 0) for row in source_rows}
+    mtls_availability = await _mtls_availability(db, telemetry)
 
     def metric(
         metric_id: str,
@@ -222,15 +276,15 @@ async def overview(
 
     stats = {
         "totalRequests": metric(
-            "totalRequests", "Total Incoming Requests", current.get("total_requests", 0),
+            "totalRequests", "Observed HTTP Requests", current.get("total_requests", 0),
             previous.get("total_requests", 0), [b["caddy"] for b in series], "neutral",
         ),
         "blockedConnections": metric(
-            "blockedConnections", "Blocked Connections", current.get("blocked", 0),
+            "blockedConnections", "Blocked Events", current.get("blocked", 0),
             previous.get("blocked", 0), [b["blocked"] for b in series], "danger",
         ),
         "allowedConnections": metric(
-            "allowedConnections", "Allowed Connections", current.get("allowed", 0),
+            "allowedConnections", "Allowed Events", current.get("allowed", 0),
             previous.get("allowed", 0), [b["allowed"] for b in series], "positive",
         ),
         "uniqueSourceIps": metric(
@@ -282,6 +336,7 @@ async def overview(
         "eventCategories": categories,
         "topIsps": top_isps,
         "telemetry": telemetry,
+        "telemetryAvailability": {"mtls": mtls_availability},
     }
 
 
@@ -661,7 +716,7 @@ async def caddy_analytics(
                SUM(CASE WHEN action='blocked' OR http_status IN (401,403,429) THEN 1 ELSE 0 END) AS denied,
                COUNT(DISTINCT source_ip) AS visitors,
                SUM(CASE WHEN auth_outcome IN ('failure','denied') OR http_status=401 THEN 1 ELSE 0 END) AS auth_failures,
-               SUM(CASE WHEN classification='mTLS rejection' THEN 1 ELSE 0 END) AS mtls,
+               SUM(CASE WHEN classification LIKE 'mTLS %' AND action='blocked' THEN 1 ELSE 0 END) AS mtls,
                SUM(CASE WHEN classification='Country restriction' THEN 1 ELSE 0 END) AS country_restrictions,
                AVG(response_time_ms) AS avg_ms
         FROM events WHERE {where_full} AND source='Caddy'
@@ -671,10 +726,19 @@ async def caddy_analytics(
     s = dict(summary) if summary else {}
     mtls_row = await db.fetchone(
         f"SELECT COUNT(*) AS c FROM events WHERE {where} AND source='mTLS' "
-        "AND classification='mTLS rejection'",
+        "AND classification LIKE 'mTLS %' AND action='blocked'",
         params,
     )
     total = int(s.get("total", 0) or 0)
+    mtls_count = int(mtls_row["c"] or 0) if mtls_row else 0
+    mtls_available = await _mtls_availability(
+        db, {"Caddy": total, "mTLS": mtls_count}
+    )
+    mtls_category_rows = await db.fetchall(
+        f"SELECT classification, COUNT(*) AS c FROM events WHERE {where_full} "
+        "AND source='mTLS' GROUP BY classification ORDER BY c DESC",
+        params_full,
+    )
     denied = int(s.get("denied", 0) or 0)
     duration_sec = max(1, int((window.end_ms - window.start_ms) / 1000))
 
@@ -859,6 +923,16 @@ async def caddy_analytics(
         ],
         "responseTimeSeries": response_series,
         "suspiciousPatterns": suspicious_patterns,
+        "mtlsCategories": [
+            {
+                "name": row["classification"],
+                "value": int(row["c"] or 0),
+                "color": CLASSIFICATION_COLORS.get(row["classification"], "#64748b"),
+            }
+            for row in mtls_category_rows
+        ],
+        "mtlsMonitoringAvailable": bool(mtls_available["available"]),
+        "mtlsAvailabilityDetail": mtls_available.get("detail", ""),
         "recentRequests": recent,
     }
 

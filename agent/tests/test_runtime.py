@@ -5,6 +5,7 @@ from pathlib import Path
 
 from xlab_agent.collectors import FileTail, build_sources, collect_once
 from xlab_agent.config import AgentConfig, CollectorsConfig
+from xlab_agent.parsers.caddy import parse_access_line
 from xlab_agent.queue import PersistentQueue
 from xlab_agent.state import StateStore
 
@@ -107,6 +108,38 @@ def test_collect_once_only_persists_state_after_queue_commit(tmp_path):
     assert not (state_dir / "state.json").exists()
     state.save()
     assert (state_dir / "state.json").exists()
+
+
+def test_caddy_secrets_never_enter_local_queue(tmp_path):
+    import json
+    event = parse_access_line(
+        json.dumps({
+            "ts": 1764850000.0,
+            "request": {
+                "remote_ip": "203.0.113.9",
+                "host": "monitor.test",
+                "method": "GET",
+                "uri": "/callback?access_token=secret-jwt",
+                "headers": {"Authorization": ["Bearer secret-jwt"], "Cookie": ["session=secret"]},
+                "tls": {
+                    "client_certificate_fingerprint": "fingerprint-not-secret",
+                    "client_certificate_subject": "CN=private-client",
+                    "client_certificate_serial": "DEADBEEF",
+                },
+            },
+            "status": 200,
+        }),
+        "file:1:0",
+    )
+    queue = PersistentQueue(str(tmp_path), max_events=100, max_bytes=1024 * 1024)
+    try:
+        queue.enqueue([event])
+        row = queue._conn.execute("SELECT payload FROM queue").fetchone()
+        payload = row["payload"]
+        for secret in ("secret-jwt", "CN=private-client", "DEADBEEF", "secret"):
+            assert secret not in payload
+    finally:
+        queue.close()
 
 
 def test_quarantine_is_bounded(tmp_path):

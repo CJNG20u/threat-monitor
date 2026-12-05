@@ -41,6 +41,13 @@ Configure any combination of:
 - `caddy_access_files` — Caddy JSON access logs.
 - `caddy_runtime_files` — Caddy JSON runtime logs.
 - `journald.caddy_units` — Caddy service journal (default `caddy.service`).
+
+Caddy runtime messages are parsed through a fixed allowlist. Only recognized
+TLS/client-certificate/geographic/reverse-proxy categories produce events; the
+raw journal message and arbitrary JSON fields are discarded. Certificate
+subjects, serial numbers, JWTs, query parameters, cookies and authorization
+headers are never written to the local queue. Runtime collection is optional and
+configured by the runtime files/units above.
 - `firewall_files` — UFW/iptables/nftables kernel/syslog files.
 - `journald.firewall_units` — e.g. `["kernel"]` for kernel firewall logs.
 - `ssh_auth_files` — `/var/log/auth.log`.

@@ -98,3 +98,42 @@ fixed test network. It verifies that:
 - A direct request from an untrusted peer is rejected even if it knows the secret.
 
 It is test-only and is not included in the production Compose stack.
+
+## Minimum logging changes for mTLS telemetry
+
+Do not change Caddy's mTLS, CRL or geographic policy. Only add/verify logging:
+
+1. Enable JSON access logging for the protected site:
+
+```caddyfile
+log {
+    output file /var/log/caddy/access.json {
+        roll_size 50MiB
+        roll_keep 10
+    }
+    format json
+}
+```
+
+2. Keep Caddy runtime logs available to journald (normally `caddy.service`).
+   The agent's default `journald.caddy_units` is `["caddy.service"]`.
+
+3. If runtime logs are written to a file instead, add the path to
+   `collectors.caddy_runtime_files` in `/etc/xlab-agent/config.yaml`.
+
+4. Ensure the agent can read both sources:
+
+```bash
+sudo usermod -aG caddy xlab-agent
+sudo usermod -aG systemd-journal xlab-agent
+sudo setfacl -m u:xlab-agent:r /var/log/caddy/access.json
+sudo systemctl restart xlab-agent
+```
+
+The agent uses access logs for successful client certificate evidence and
+runtime logs for explicit missing/invalid/expired/revoked/hostname/TLS failure
+categories. HTTP 403 alone is never treated as a geographic block; Caddy must
+emit explicit geographic policy evidence. Certificate subjects, serial numbers,
+fingerprints and raw journal messages are never stored or transmitted. Caddy
+stock versions may not emit explicit CRL/revocation evidence; when they do not,
+the event remains unknown rather than fabricated.

@@ -108,3 +108,33 @@ load.
 - The systemd agent installer was syntax-checked and runtime-tested manually, but
   installing on a real Debian/Ubuntu host still requires operator verification.
 - Synthetic benchmark numbers are environment-specific.
+
+## mTLS Monitoring and Privacy Hardening
+
+Status: **COMPLETE**
+
+- [x] Successful client-certificate authentication events (access fingerprint evidence only)
+- [x] Missing/invalid/expired/revoked/hostname mismatch mTLS categories
+- [x] TLS handshake failure vs HTTP authentication distinction
+- [x] Explicit geographic policy evidence support
+- [x] Allowlisted Caddy runtime journal parsing; unrelated messages ignored
+- [x] Raw journal messages never persisted/transmitted
+- [x] Query parameters, JWT, cookies, authorization, certificate subjects/serials redacted
+- [x] Runtime collection configurable
+- [x] Dashboard labels renamed to Observed HTTP Requests / Allowed Events / Blocked Events
+- [x] `No telemetry` state for unavailable mTLS monitoring
+- [x] mTLS categories in Security Events and Caddy Analytics
+- [x] Backend, agent, frontend and browser tests updated
+- [x] Deployment and minimum Caddy logging documentation
+
+Verification additions:
+
+| Check | Result |
+| --- | --- |
+| Backend tests | 33 passed |
+| Agent tests | 23 passed |
+| Frontend tests | 11 passed |
+| Caddy trust fixture | passed |
+| Single-container Docker health | passed |
+
+Remaining limitation: stock Caddy installations may not emit explicit CRL/revocation or hostname-authorization evidence. Such events remain unknown rather than being inferred.

@@ -9,13 +9,13 @@ if the previous window is empty, percentage change is `0`.
 
 | Metric | Definition |
 | --- | --- |
-| Total Incoming Requests | Events with `source = Caddy` (HTTP requests observed by Caddy). Firewall packets and SSH attempts are separate. |
-| Blocked Connections | Events with `action = blocked` across telemetry sources. Includes firewall blocks, mTLS rejections, explicit HTTP denials and Fail2Ban bans. |
-| Allowed Connections | Events with `action = allowed` (explicit Caddy allowed responses, accepted authentication, explicit firewall accepts). |
+| Observed HTTP Requests | Events with `source = Caddy` (HTTP requests observed by Caddy). Firewall packets and SSH attempts are separate. |
+| Blocked Events | Events with `action = blocked` across telemetry sources. Includes firewall blocks, mTLS certificate failures, explicit HTTP denials and Fail2Ban bans. |
+| Allowed Events | Events with `action = allowed` (explicit Caddy allowed responses, accepted authentication, explicit firewall accepts). |
 | Unique Source IPs | Distinct observed source IPs across all events. |
 | Countries Detected | Distinct non-`XX` GeoIP country codes. |
 | Failed Auth Attempts | SSH authentication failures + explicit Caddy HTTP authentication failures (401/evidence). |
-| Rejected mTLS Handshakes | Events classified as `mTLS rejection` with explicit client-certificate/TLS evidence. Generic TLS errors are not included. |
+| Rejected mTLS Handshakes | Events classified with explicit mTLS certificate failure evidence (`missing`, `invalid`, `expired`, `revoked`, hostname mismatch, or generic mTLS rejection). Generic TLS handshake errors are not included. |
 | Online VPS Servers | Configured servers whose last heartbeat is within `HEARTBEAT_ONLINE_SECONDS` (default 90 s). The displayed “% healthy” is online/total. |
 
 Trends are actual per-bucket counts. The online-server sparkline reflects the
@@ -33,7 +33,7 @@ source. Collector availability is shown separately on the VPS page.
 - **Unique visitors** — distinct Caddy source IPs.
 - **Auth failures** — Caddy events with explicit `auth_outcome` failure/denied
   or HTTP 401.
-- **mTLS rejections** — explicit mTLS-rejection events in the window.
+- **mTLS rejections** — explicit mTLS certificate-failure events in the window. Successful client certificate events and certificate failure categories are shown separately. The Caddy page displays `No telemetry` when the Caddy collector is unavailable, distinct from active monitoring with zero failures.
 - **Country restrictions** — only events explicitly classified as country
   restrictions from reliable evidence; a 403 is not automatically counted.
 - **Average/P95** — actual recorded `response_time_ms` values (P95 uses ordered

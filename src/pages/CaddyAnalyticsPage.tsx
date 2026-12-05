@@ -95,7 +95,15 @@ export default function CaddyAnalyticsPage() {
           { label: 'Total HTTP Requests', val: formatCompactNumber(s.totalRequests), sub: `${s.requestsPerSecond} req/s` },
           { label: 'Allowed / Denied', val: formatCompactNumber(s.allowedRequests), sub: `${formatCompactNumber(s.deniedRequests)} denied`, accent: 'text-emerald-600 dark:text-emerald-400' },
           { label: 'Unique Visitors', val: formatCompactNumber(s.uniqueVisitors), sub: `${formatCompactNumber(s.countryRestrictions)} geo-restricted` },
-          { label: 'mTLS & Auth Rejects', val: formatCompactNumber(s.mtlsRejections), sub: `${formatCompactNumber(s.authFailures)} HTTP auth fail`, accent: 'text-red-500 dark:text-red-400' },
+          {
+            label: 'mTLS & Auth Rejects',
+            val: data.mtlsMonitoringAvailable === false ? 'No telemetry' : formatCompactNumber(s.mtlsRejections),
+            sub:
+              data.mtlsMonitoringAvailable === false
+                ? 'Caddy mTLS collector unavailable'
+                : `${formatCompactNumber(s.authFailures)} HTTP auth fail`,
+            accent: 'text-red-500 dark:text-red-400',
+          },
           { label: 'Response Time', val: `${s.avgResponseTimeMs} ms`, sub: `p95: ${s.p95ResponseTimeMs} ms`, accent: 'text-cyan-600 dark:text-cyan-400' },
         ].map((card) => (
           <div key={card.label} className="soc-panel rounded-xl p-3.5">
@@ -106,6 +114,44 @@ export default function CaddyAnalyticsPage() {
             <div className="mt-1 font-mono tabular-nums text-[11px] text-slate-500">{card.sub}</div>
           </div>
         ))}
+      </div>
+
+      {/* mTLS event categories and explicit availability state */}
+      <div className="soc-panel rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            mTLS Event Categories
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            {data.mtlsMonitoringAvailable === false ? 'No telemetry' : 'Active monitoring'}
+          </span>
+        </div>
+        {data.mtlsMonitoringAvailable === false ? (
+          <p className="text-xs text-amber-600 dark:text-amber-400">
+            No Caddy mTLS telemetry is available. {data.mtlsAvailabilityDetail || 'Enable the Caddy access/runtime collector to distinguish zero failures from unavailable monitoring.'}
+          </p>
+        ) : (data.mtlsCategories || []).length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            mTLS monitoring is active. No mTLS success, rejection, or certificate failure was observed in this range.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {(data.mtlsCategories || []).map((category) => (
+              <div
+                key={category.name}
+                className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800/80 px-3 py-2 text-xs"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: category.color }} />
+                  <span className="truncate text-slate-700 dark:text-slate-300">{category.name}</span>
+                </span>
+                <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatCompactNumber(category.value)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Charts: Status Codes, HTTP Methods, Response Latency Percentiles */}

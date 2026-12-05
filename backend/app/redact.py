@@ -16,10 +16,13 @@ _SENSITIVE_KEYS = {
     "pwd", "secret", "token", "access_token", "refresh_token", "id_token",
     "api_key", "apikey", "api-key", "key", "session", "sessionid",
     "session_id", "csrf", "xsrf", "client_secret", "private_key",
-    "signature", "sig", "code", "otp",
+    "signature", "sig", "code", "otp", "subject", "serial", "serial_number",
+    "client_certificate_subject", "client_certificate_serial", "certificate_subject",
+    "certificate_serial", "jwt", "cookie_value", "set_cookie",
 }
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
 _PEM_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)[A-Z0-9 ]*-----.*?"
     r"-----END [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)[A-Z0-9 ]*-----",
@@ -34,7 +37,9 @@ _HEADER_PATTERNS = [
 
 _KV_PATTERN = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|access_token|refresh_token|"
-    r"api_key|apikey|session|sessionid|csrf|xsrf|client_secret|signature|sig)"
+    r"api_key|apikey|session|sessionid|csrf|xsrf|client_secret|signature|sig|"
+    r"subject|serial|serial_number|client_certificate_subject|client_certificate_serial|"
+    r"certificate_subject|certificate_serial|jwt)"
     r"\s*([=:])\s*([^\s&,;\"'}]+)"
 )
 
@@ -54,6 +59,8 @@ def redact_text(value: Optional[Any], max_length: int = _MAX_SUMMARY) -> str:
     if value is None:
         return ""
     text = _PEM_RE.sub("[REDACTED PEM]", str(value))
+    text = _JWT_RE.sub("[REDACTED JWT]", text)
+    text = re.sub(r"([?&][^=\s&]+)=([^&\s]+)", r"\1=[REDACTED]", text)
     for pattern in _HEADER_PATTERNS:
         text = pattern.sub(lambda m: f"{m.group(1)}: [REDACTED]", text)
     text = _KV_PATTERN.sub(lambda m: f"{m.group(1)}{m.group(2)}[REDACTED]", text)

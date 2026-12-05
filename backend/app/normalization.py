@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 from .geoip import GeoIPService
 from .models import AgentEventIn, CLASSIFICATION_ACTION, timestamp_limits
-from .redact import redact_text, redact_url, sanitize_text
+from .redact import redact_text, sanitize_text
 
 
 def _event_id(
@@ -43,10 +45,18 @@ def _clean_domain(value: Optional[str]) -> Optional[str]:
     return text or None
 
 
+_PATH_TOKEN_RE = re.compile(r"\b(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[A-Za-z0-9_-]{40,})\b")
+
+
 def _clean_path(value: Optional[str]) -> Optional[str]:
     if not value:
         return None
-    return redact_url(value, 2048)
+    try:
+        path = urlsplit(value).path or "/"
+    except ValueError:
+        path = "/"
+    path = _PATH_TOKEN_RE.sub("[REDACTED]", path)
+    return path[:2048]
 
 
 def normalize_event(

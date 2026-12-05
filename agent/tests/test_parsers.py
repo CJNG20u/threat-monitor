@@ -94,8 +94,9 @@ def test_caddy_mtls_certificate_and_runtime():
     line = json.loads(caddy_line())
     line["request"]["tls"]["client_certificate_fingerprint"] = "ABC123"
     event = parse_access_line(json.dumps(line), "file:1:0")
-    assert event["classification"] == "Successful authentication"
+    assert event["classification"] == "mTLS authentication success"
     assert event["auth_method"] == "mtls-cert"
+    assert event["auth_outcome"] == "success"
     runtime = json.dumps({
         "level": "error",
         "ts": 1764850000.0,
@@ -103,7 +104,7 @@ def test_caddy_mtls_certificate_and_runtime():
     })
     mtls = parse_runtime_line(runtime, "journal:caddy:1")
     assert mtls["source"] == "mTLS"
-    assert mtls["classification"] == "mTLS rejection"
+    assert mtls["classification"] == "mTLS certificate missing"
     generic = json.dumps({
         "level": "error",
         "ts": 1764850000.0,
@@ -113,6 +114,46 @@ def test_caddy_mtls_certificate_and_runtime():
     assert tls["classification"] == "TLS handshake failure"
     assert tls["classification"] != "mTLS rejection"
     assert tls["action"] == "info"
+
+
+def test_caddy_mtls_failure_taxonomy_and_privacy():
+    cases = [
+        ("client didn't provide a certificate", "mTLS certificate missing"),
+        ("x509: certificate has expired or is not yet valid", "mTLS certificate expired"),
+        ("certificate revoked by CRL", "mTLS certificate revoked"),
+        ("x509: certificate is valid for a.example, not b.example", "mTLS hostname mismatch"),
+        ("x509: certificate signed by unknown authority", "mTLS certificate invalid"),
+        ("client certificate verified", "mTLS authentication success"),
+    ]
+    for index, (message, classification) in enumerate(cases):
+        event = parse_runtime_line(
+            json.dumps({
+                "level": "error",
+                "ts": 1764850000.0,
+                "msg": f"http: TLS handshake error from 203.0.113.9:5000: {message}",
+            }),
+            f"journal:caddy:{index}",
+        )
+        assert event is not None
+        assert event["classification"] == classification
+        assert "raw journal message withheld" in event["raw_log_summary"]
+        assert message not in event["raw_log_summary"]
+        assert "authorization" not in event["raw_log_summary"].lower()
+        assert "eyJ" not in event["raw_log_summary"]
+
+
+def test_caddy_access_summary_excludes_sensitive_certificate_and_query_data():
+    line = json.loads(caddy_line())
+    line["request"]["uri"] = "/callback?access_token=secret-jwt&q=value"
+    line["request"]["tls"]["client_certificate_subject"] = "CN=private-client,O=Secret"
+    line["request"]["tls"]["client_certificate_serial"] = "DEADBEEF1234"
+    line["request"]["headers"]["Authorization"] = ["Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature"]
+    line["request"]["headers"]["Cookie"] = ["session=secret-cookie"]
+    event = parse_access_line(json.dumps(line), "file:1:0")
+    assert event["http_path"] == "/callback"
+    for secret in ("secret-jwt", "DEADBEEF1234", "CN=private-client", "secret-cookie", "eyJ"):
+        assert secret not in event["raw_log_summary"]
+        assert secret not in str(event)
 
 
 def test_caddy_reverse_proxy_failure_and_explicit_geo_evidence():
@@ -251,10 +292,11 @@ def test_redaction_removes_credentials():
         }
     )
     event = parse_access_line(line, "file:1:0")
+    assert event["http_path"] == "/login"
     assert "supersecret" not in event["http_path"]
     assert "supersecret" not in event["raw_log_summary"]
     assert "abcdefghijklmnop" not in event["raw_log_summary"]
-    assert "[REDACTED]" in event["http_path"]
+    assert "?" not in event["http_path"]
 
 
 def test_parse_dispatch_and_invalid_lines():

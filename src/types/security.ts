@@ -23,6 +23,12 @@ export type EventClassification =
   | 'Firewall blocked connection'
   | 'SSH authentication failure'
   | 'mTLS rejection'
+  | 'mTLS authentication success'
+  | 'mTLS certificate missing'
+  | 'mTLS certificate invalid'
+  | 'mTLS certificate expired'
+  | 'mTLS certificate revoked'
+  | 'mTLS hostname mismatch'
   | 'Country restriction'
   | 'Suspicious HTTP request'
   | 'Possible port scan'
@@ -131,6 +137,9 @@ export interface OverviewData {
   eventCategories: DistributionItem[];
   topIsps: IspMetricItem[];
   telemetry?: Record<string, number>;
+  telemetryAvailability?: {
+    mtls?: { available: boolean; configured: boolean; detail?: string };
+  };
 }
 
 export interface CountryAnalyticsItem {
@@ -237,6 +246,9 @@ export interface CaddyAnalyticsData {
   topPaths: { path: string; domain: string; requests: number; status4xx5xx: number; avgMs: number; flagged: boolean }[];
   sourceCountries: { countryCode: string; countryName: string; requests: number; denied: number }[];
   responseTimeSeries: { label: string; p50: number; p95: number; p99: number }[];
+  mtlsCategories?: DistributionItem[];
+  mtlsMonitoringAvailable?: boolean;
+  mtlsAvailabilityDetail?: string;
   suspiciousPatterns: {
     id: string;
     pattern: string;

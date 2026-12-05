@@ -57,7 +57,8 @@ const STAT_META: Record<
 const StatCard: React.FC<{
   metric: StatMetric;
   meta: { icon: React.ComponentType<{ className?: string }>; stroke: string; fill: string };
-}> = ({ metric, meta }) => {
+  unavailable?: boolean;
+}> = ({ metric, meta, unavailable = false }) => {
   const Icon = meta.icon;
   const sparkData = metric.trend.map((val, idx) => ({ idx, val }));
   const isUp = metric.changePercent >= 0;
@@ -74,16 +75,24 @@ const StatCard: React.FC<{
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="font-mono tabular-nums text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 leading-none">
-            {formatCompactNumber(metric.value)}
-            {metric.unit && (
-              <span className="text-sm font-normal text-slate-500 dark:text-slate-400 ml-1">
-                {metric.unit}
-              </span>
+            {unavailable ? (
+              <span className="text-sm font-normal text-amber-600 dark:text-amber-400">No telemetry</span>
+            ) : (
+              <>
+                {formatCompactNumber(metric.value)}
+                {metric.unit && (
+                  <span className="text-sm font-normal text-slate-500 dark:text-slate-400 ml-1">
+                    {metric.unit}
+                  </span>
+                )}
+              </>
             )}
           </div>
           <div
             className={`mt-2 inline-flex items-center gap-0.5 text-xs font-mono tabular-nums font-medium ${
-              metric.id === 'onlineVpsServers'
+              unavailable
+                ? 'text-amber-600 dark:text-amber-400'
+                : metric.id === 'onlineVpsServers'
                 ? 'text-emerald-600 dark:text-emerald-400'
                 : metric.sentiment === 'danger' && isUp
                 ? 'text-red-500 dark:text-red-400'
@@ -94,13 +103,19 @@ const StatCard: React.FC<{
                 : 'text-cyan-600 dark:text-cyan-400'
             }`}
           >
-            {metric.id !== 'onlineVpsServers' &&
-              (isUp ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />)}
-            <span>
-              {metric.id === 'onlineVpsServers'
-                ? `${metric.changePercent}% healthy`
-                : `${isUp ? '+' : ''}${metric.changePercent}%`}
-            </span>
+            {unavailable ? (
+              <span>mTLS collector unavailable</span>
+            ) : (
+              <>
+                {metric.id !== 'onlineVpsServers' &&
+                  (isUp ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />)}
+                <span>
+                  {metric.id === 'onlineVpsServers'
+                    ? `${metric.changePercent}% healthy`
+                    : `${isUp ? '+' : ''}${metric.changePercent}%`}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -186,7 +201,15 @@ export default function OverviewPage() {
       {/* 8 Enterprise KPI Statistic Cards */}
       <section aria-label="Key security statistics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         {(Object.keys(data.stats) as Array<keyof OverviewData['stats']>).map((key) => (
-          <StatCard key={key} metric={data.stats[key]} meta={STAT_META[key]} />
+          <StatCard
+            key={key}
+            metric={data.stats[key]}
+            meta={STAT_META[key]}
+            unavailable={
+              key === 'rejectedMtlsConnections' &&
+              data.telemetryAvailability?.mtls?.available === false
+            }
+          />
         ))}
       </section>
 
@@ -216,7 +239,7 @@ export default function OverviewPage() {
           <div className="flex items-center justify-between gap-2 mb-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Traffic Volume & Blocked vs Allowed Connections
+                Traffic Volume & Blocked vs Allowed Events
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Aggregated Caddy, firewall, mTLS, and SSH connection trends

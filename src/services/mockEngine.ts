@@ -765,7 +765,7 @@ export function buildMockOverview(
     stats: {
       totalRequests: {
         id: 'totalRequests',
-        label: 'Total Incoming Requests',
+        label: 'Observed HTTP Requests',
         value: totalRequests,
         previousValue: Math.round(totalRequests * 0.91),
         changePercent: 9.4,
@@ -774,7 +774,7 @@ export function buildMockOverview(
       },
       blockedConnections: {
         id: 'blockedConnections',
-        label: 'Blocked Connections',
+        label: 'Blocked Events',
         value: blockedConnections,
         previousValue: Math.round(blockedConnections * 0.87),
         changePercent: 14.2,
@@ -783,7 +783,7 @@ export function buildMockOverview(
       },
       allowedConnections: {
         id: 'allowedConnections',
-        label: 'Allowed Connections',
+        label: 'Allowed Events',
         value: allowedConnections,
         previousValue: Math.round(allowedConnections * 0.93),
         changePercent: 7.1,
@@ -940,6 +940,15 @@ export function buildMockCaddyAnalytics(
       p95: Math.round(52 + Math.cos(i * 0.5) * 14 + rand() * 11),
       p99: Math.round(98 + Math.sin(i * 0.4) * 28 + rand() * 19),
     })),
+    mtlsCategories: [
+      { name: 'mTLS authentication success', value: Math.max(1, Math.round(allowedRequests * 0.015)), color: '#10b981' },
+      { name: 'mTLS certificate missing', value: Math.max(1, Math.round(deniedRequests * 0.08)), color: '#ef4444' },
+      { name: 'mTLS certificate invalid', value: Math.max(1, Math.round(deniedRequests * 0.055)), color: '#dc2626' },
+      { name: 'mTLS certificate expired', value: Math.max(1, Math.round(deniedRequests * 0.025)), color: '#b91c1c' },
+      { name: 'mTLS certificate revoked', value: Math.max(0, Math.round(deniedRequests * 0.012)), color: '#7f1d1d' },
+      { name: 'mTLS hostname mismatch', value: Math.max(0, Math.round(deniedRequests * 0.018)), color: '#f97316' },
+    ],
+    mtlsMonitoringAvailable: true,
     suspiciousPatterns: [
       { id: 'sp-1', pattern: 'Dotfile & secret discovery (/.env, /.git/config)', category: 'Credential Probe', hits: Math.max(12, Math.round(deniedRequests * 0.21)), uniqueIps: Math.max(4, Math.round(284 * scale)), samplePath: '/.env', actionTaken: '403 Policy Drop' },
       { id: 'sp-2', pattern: 'Path traversal sequence (../, %2e%2e/)', category: 'Directory Traversal', hits: Math.max(8, Math.round(deniedRequests * 0.14)), uniqueIps: Math.max(3, Math.round(142 * scale)), samplePath: '/cgi-bin/.%2e/.%2e/etc/passwd', actionTaken: '403 Blocked' },

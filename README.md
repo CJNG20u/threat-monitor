@@ -431,7 +431,22 @@ The parser extracts method/path/status/size/duration/protocol/TLS information,
 client-certificate evidence, 429 rate limiting, 401 authentication failures,
 502/503/504 reverse-proxy failures and conservative suspicious path patterns. It
 only reports a country restriction when Caddy runtime evidence explicitly says a
-geographic policy denied the request. See [docs/LOG_COLLECTION.md](docs/LOG_COLLECTION.md).
+geographic policy denied the request. ### mTLS telemetry requirements
+
+Successful client-certificate evidence comes from Caddy JSON access logs
+(`request.tls.client_certificate_fingerprint`). Missing, invalid, expired,
+revoked and hostname-mismatch categories are emitted only when Caddy runtime
+logs contain explicit certificate evidence. Generic TLS handshake errors are
+kept separate. HTTP 200 alone is never treated as authentication. Caddy runtime
+messages are parsed through an allowlist and are never stored or transmitted;
+certificate subjects, serial numbers, JWTs, query parameters, cookies and
+authorization headers are not persisted.
+
+The dashboard shows `No telemetry` for mTLS when the Caddy access/runtime
+collector is unavailable, and zero only when active monitoring observed no
+failures. See [docs/CADDY.md](docs/CADDY.md).
+
+See [docs/LOG_COLLECTION.md](docs/LOG_COLLECTION.md).
 
 ## Firewall logging configuration
 
