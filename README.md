@@ -283,9 +283,12 @@ monitor.example.com {
         }
     }
 
-    # Boolean marker only; no certificate fingerprints/subjects are collected.
+    # Boolean marker only; the subject is used only by the matcher and is
+    # never logged. No certificate fingerprint/serial is collected.
+    vars xlab_mtls_authenticated "false"
     @client_cert expression {http.request.tls.client.subject} != ""
-    header @client_cert X-Xlab-Client-Authenticated "true"
+    vars @client_cert xlab_mtls_authenticated "true"
+    log_append xlab_mtls_authenticated {http.vars.xlab_mtls_authenticated}
 
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"

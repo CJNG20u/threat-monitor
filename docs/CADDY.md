@@ -40,10 +40,12 @@ monitor.example.com {
         }
     }
 
-    # Boolean marker only. The agent does not consume certificate
-    # fingerprints, subjects or serial numbers.
+    # Boolean marker only. The subject is used only by the matcher and is
+    # never written to the access log.
+    vars xlab_mtls_authenticated "false"
     @client_cert expression {http.request.tls.client.subject} != ""
-    header @client_cert X-Xlab-Client-Authenticated "true"
+    vars @client_cert xlab_mtls_authenticated "true"
+    log_append xlab_mtls_authenticated {http.vars.xlab_mtls_authenticated}
 
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -58,9 +60,9 @@ monitor.example.com {
         format filter {
             wrap json
             fields {
-                request>headers>Authorization delete
-                request>headers>Cookie delete
-                resp_headers>Set-Cookie delete
+                # No request or response headers are retained.
+                request>headers delete
+                resp_headers delete
                 request>tls>client_certificate_fingerprint delete
                 request>tls>client_certificate_subject delete
                 request>tls>client_certificate_serial delete
@@ -105,8 +107,10 @@ monitor.example.com {
   fingerprint/subject/serial/issuer/validity fields, and the entire query string
   from Caddy's access log. Caddy's default `log_credentials` protection must not
   be disabled.
-- The boolean response marker is the only mTLS success signal the agent reads.
-  Caddy headers are set on the response, so `resp_headers` must not be deleted.
+- The top-level `xlab_mtls_authenticated` field emitted by `log_append` is the
+  only mTLS success signal the agent reads. It is a boolean/string
+  `"true"`/`"false"` marker; no subject, fingerprint, serial or response header
+  is used.
 - If your Caddy version does not support a filter field, remove that field filter
   and rely on the agent's allowlist/sanitization; do not re-enable logging of
   certificate subjects or secrets.

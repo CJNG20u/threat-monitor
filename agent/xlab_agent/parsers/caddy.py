@@ -290,9 +290,10 @@ def parse_access_line(
             destination_port = int(host.rsplit(":", 1)[1])
         except ValueError:
             pass
-    mtls_marker = header_value(
-        data.get("resp_headers") or {}, "X-Xlab-Client-Authenticated"
-    ).strip().lower() in {"1", "true", "yes"}
+    marker_value = data.get("xlab_mtls_authenticated")
+    mtls_marker = marker_value is True or (
+        isinstance(marker_value, str) and marker_value.strip().lower() == "true"
+    )
     classification, action, auth_method, auth_outcome, evidence = _classify_access(
         status, method, path, tls, mtls_marker
     )

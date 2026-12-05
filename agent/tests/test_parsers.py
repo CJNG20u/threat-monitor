@@ -96,13 +96,28 @@ def test_caddy_mtls_certificate_and_runtime():
     event = parse_access_line(json.dumps(line), "file:1:0")
     assert event["classification"] == "Allowed connection"
     assert event.get("auth_method") is None
-    line["resp_headers"] = {"X-Xlab-Client-Authenticated": ["true"]}
+    line["xlab_mtls_authenticated"] = True
     event = parse_access_line(json.dumps(line), "file:1:0")
     assert event["classification"] == "mTLS authentication success"
     assert event["auth_method"] == "mtls-cert"
     assert event["auth_outcome"] == "success"
     assert event["source"] == "Caddy"
     assert event["policy_reason"] == "http_access_mtls_marker"
+    line["xlab_mtls_authenticated"] = "true"
+    event = parse_access_line(json.dumps(line), "file:1:1")
+    assert event["classification"] == "mTLS authentication success"
+    line.pop("xlab_mtls_authenticated")
+    line["resp_headers"] = {"X-Xlab-Client-Authenticated": ["true"]}
+    event = parse_access_line(json.dumps(line), "file:1:2")
+    assert event["classification"] == "Allowed connection"
+    assert event.get("auth_method") is None
+    line.pop("resp_headers")
+    line["xlab_mtls_authenticated"] = "false"
+    event = parse_access_line(json.dumps(line), "file:1:3")
+    assert event["classification"] == "Allowed connection"
+    line["xlab_mtls_authenticated"] = 1
+    event = parse_access_line(json.dumps(line), "file:1:4")
+    assert event["classification"] == "Allowed connection"
     runtime = json.dumps({
         "level": "error",
         "ts": 1764850000.0,

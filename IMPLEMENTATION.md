@@ -150,6 +150,11 @@ Remaining limitation: stock Caddy installations may not emit explicit CRL/revoca
 - [x] HTTP 495/496 no longer assert missing/invalid certificate types.
 - [x] Source IP validation added to Caddy, firewall, SSH and Fail2Ban parsers.
 - [x] Encoded path tokens, malformed structured fields and runtime token leakage are regression-tested.
+- [x] Caddy `log_append` top-level `xlab_mtls_authenticated` boolean marker is the sole success signal; no status/header inference.
+- [x] Production access-log filter excludes all request/response headers and TLS certificate metadata.
+- [x] Success-only monitoring reports rejected-handshake metrics as `No telemetry`, not zero.
+- [x] Caddy `log_append` top-level `xlab_mtls_authenticated` boolean/string marker is the only success evidence; response headers are ignored.
+- [x] Production access-log filter excludes all request/response headers and certificate metadata.
 - [x] Caddy boolean certificate-authentication marker and privacy-safe filter configuration documented.
 
 Verification: backend **36 passed**, agent **27 passed**, frontend **11 passed**, Playwright **4 passed / 1 screenshot-generation skipped**, Caddy fixture and single-container Docker health passed.
