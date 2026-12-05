@@ -10,6 +10,7 @@ import asyncio
 import logging
 import mimetypes
 import os
+import posixpath
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -450,6 +451,9 @@ _AGENT_LISTENER_EXACT = {"/health", "/ready", "/api/version"}
 
 
 def _listener_path_allowed(role: str, path: str) -> bool:
+    # Normalize dot segments for the route decision so encoded traversal cannot
+    # make an agent-listener path look like a dashboard path.
+    path = posixpath.normpath(path or "/")
     is_agent_path = path == "/api/agent" or path.startswith("/api/agent/")
     if role == "agent":
         return path in _AGENT_LISTENER_EXACT or is_agent_path

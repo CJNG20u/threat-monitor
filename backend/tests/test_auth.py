@@ -173,6 +173,9 @@ async def test_listener_route_isolation(tmp_path):
             assert (await agent_client.get("/health")).status_code == 200
             assert (await agent_client.get("/api/servers")).status_code == 404
             assert (await agent_client.get("/api/overview")).status_code == 404
+            assert (
+                await agent_client.get("/api/agent/../api/overview")
+            ).status_code == 404
             enroll = await agent_client.post(
                 "/api/agent/enroll", json={"enrollment_token": "x" * 40}
             )
