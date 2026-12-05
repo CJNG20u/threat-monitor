@@ -54,7 +54,7 @@ Mobile views at 390 px:
 - ⚡ **Real-time updates** — Authenticated WebSocket streaming with origin validation, bounded queues and reconnect resync.
 - 💾 **Local storage** — SQLite WAL, batched writes, retention, storage monitoring and backup/restore tools.
 - 📱 **Installable PWA** — Responsive dark dashboard, privacy mode and explicit demonstration mode. Demo events never enter the backend.
-- 📲 **Compact mobile dashboard** — Two-column KPI cards, VPS/collector summary, condensed map, event cards, expandable server diagnostics and safe-area-aware navigation, with the approved desktop layout preserved.
+- 📲 **Compact mobile dashboard** — A single-screen command center with three-column KPI cards, filters in the navigation drawer, a condensed map with expandable controls, event cards, expandable server diagnostics and safe-area-aware navigation, with the approved desktop and tablet layouts preserved.
 
 See [metric definitions](docs/METRICS.md) for how events are counted.
 

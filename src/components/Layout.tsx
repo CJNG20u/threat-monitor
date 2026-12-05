@@ -107,6 +107,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       : connectionState === 'connecting'
       ? 'Connecting'
       : 'Disconnected';
+  const mobileConnectionLabel =
+    connectionState === 'connected'
+      ? 'Live'
+      : connectionState === 'demo'
+      ? 'Demo'
+      : connectionState === 'connecting'
+      ? 'Connecting'
+      : 'Offline';
 
   return (
     <div className="min-h-screen flex soc-canvas-bg text-slate-900 dark:text-slate-100">
@@ -243,6 +251,44 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            <div className="py-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Filters
+              </div>
+              <label className="block space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>VPS server</span>
+                <select
+                  value={selectedServerId}
+                  onChange={(e) => setSelectedServerId(e.target.value)}
+                  aria-label="Filter by VPS server"
+                  className="w-full h-10 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2.5 text-xs font-medium text-slate-800 dark:text-slate-200"
+                >
+                  <option value="all">All VPS Servers ({servers.length})</option>
+                  {servers.map((srv) => (
+                    <option key={srv.id} value={srv.id}>
+                      {srv.name} ({srv.countryCode})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>Time range</span>
+                <select
+                  value={timeRange.preset}
+                  onChange={(e) => handleSelectPreset(e.target.value as TimeRangePreset)}
+                  aria-label="Time range"
+                  className="w-full h-10 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2.5 text-xs font-medium text-slate-800 dark:text-slate-200"
+                >
+                  <option value="1h">Last 1h</option>
+                  <option value="24h">Last 24h</option>
+                  <option value="7d">Last 7d</option>
+                  <option value="30d">Last 30d</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </label>
+            </div>
+
             <nav className="flex-1 overflow-y-auto py-3 space-y-1">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -281,7 +327,55 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Command Bar */}
         <header className="sticky top-[env(safe-area-inset-top)] z-20 bg-white/92 dark:bg-[#070c18]/92 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/85">
-          <div className="px-3 md:px-4 lg:px-6 py-2 md:py-0 md:h-16 flex flex-wrap md:flex-nowrap items-center justify-between gap-2 md:gap-3">
+          <div data-testid="mobile-header" className="md:hidden h-14 px-3 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              aria-label="Open navigation"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <BrandLogo size={22} className="shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="font-display text-[13px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                xLab Threat Monitor
+              </div>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1 text-[10px] font-semibold shrink-0 ${connectionColor}`}
+              title={connectionDetail}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  connectionState === 'connected'
+                    ? 'bg-emerald-500'
+                    : connectionState === 'demo'
+                    ? 'bg-cyan-400'
+                    : connectionState === 'connecting'
+                    ? 'bg-amber-400'
+                    : 'bg-red-500'
+                }`}
+              />
+              {mobileConnectionLabel}
+            </span>
+            <button
+              type="button"
+              onClick={togglePrivacyMode}
+              className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                settings.privacyMode
+                  ? 'border-cyan-500/50 bg-cyan-500/12 text-cyan-700 dark:text-cyan-300'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] text-slate-700 dark:text-slate-300'
+              }`}
+              aria-label="Toggle Privacy Mode"
+              aria-pressed={settings.privacyMode}
+              title="Toggle Privacy Mode to mask sensitive telemetry"
+            >
+              {settings.privacyMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div data-testid="desktop-header" className="hidden md:flex px-4 lg:px-6 py-0 h-16 flex-wrap md:flex-nowrap items-center justify-between gap-3">
             {/* Left: Mobile menu + Page Context */}
             <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1 md:flex-none">
               <button

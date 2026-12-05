@@ -7,9 +7,10 @@ versioning once a stable release is approved.
 
 ### Added
 
-- Compact, native-app-like mobile redesign: two-column KPI cards, security
-  summary, responsive map, mobile event cards, expandable server diagnostics,
-  safe-area-aware navigation and mobile Playwright coverage at 320-430 px.
+- Compact, native-app-like mobile redesign: three-column command-center KPI
+  cards, global filters in the navigation drawer, condensed map with expandable
+  controls, mobile event cards, expandable server diagnostics, safe-area-aware
+  navigation and mobile Playwright coverage at 320-430 px.
 - First-run setup token and standalone local administrator authentication.
 - Salted scrypt password hashing, opaque server-side sessions, session expiry,
   CSRF protection, login/setup rate limiting, password change and logout.

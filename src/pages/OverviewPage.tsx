@@ -143,6 +143,49 @@ const StatCard: React.FC<{
   );
 };
 
+const MOBILE_KPI_KEYS: Array<{
+  key: keyof OverviewData['stats'];
+  label: string;
+}> = [
+  { key: 'totalRequests', label: 'HTTP Requests' },
+  { key: 'blockedConnections', label: 'Blocked Events' },
+  { key: 'uniqueSourceIps', label: 'Unique Source IPs' },
+  { key: 'failedAuthAttempts', label: 'Failed Auth' },
+  { key: 'successfulMtlsAuthentications', label: 'mTLS Success' },
+  { key: 'missingClientCertificates', label: 'Missing Certificate' },
+];
+
+const MobileStatCard: React.FC<{
+  metric: StatMetric;
+  label: string;
+  meta: { icon: React.ComponentType<{ className?: string }>; stroke: string; fill: string };
+  unavailable?: boolean;
+  unavailableReason?: string;
+}> = ({ metric, label, meta, unavailable = false, unavailableReason }) => {
+  const Icon = meta.icon;
+  return (
+    <div
+      data-testid="mobile-kpi-card"
+      className="soc-panel rounded-lg px-2.5 py-2 h-20 flex flex-col justify-between min-w-0"
+      title={unavailable ? unavailableReason || 'No telemetry' : metric.label}
+    >
+      <div className="flex items-start justify-between gap-1">
+        <span className="text-[9.5px] leading-[1.15] font-medium text-slate-500 dark:text-slate-400 line-clamp-2">
+          {label}
+        </span>
+        <Icon className="w-3.5 h-3.5 mt-0.5 text-slate-400 dark:text-slate-500 shrink-0" />
+      </div>
+      <div
+        className={`font-mono tabular-nums text-[17px] leading-none font-semibold truncate ${
+          unavailable ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'
+        }`}
+      >
+        {unavailable ? 'N/A' : formatCompactNumber(metric.value)}
+      </div>
+    </div>
+  );
+};
+
 export default function OverviewPage() {
   const {
     api,
@@ -153,7 +196,6 @@ export default function OverviewPage() {
     setCurrentPage,
     setSelectedEvent,
     investigateIp,
-    servers,
   } = useApp();
 
   const [data, setData] = useState<OverviewData | null>(null);
@@ -184,13 +226,18 @@ export default function OverviewPage() {
 
   if (loading || !data) {
     return (
-      <div className="space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+      <div className="space-y-3 md:space-y-5">
+        <div className="md:hidden grid grid-cols-3 gap-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="soc-panel rounded-lg h-20 animate-pulse" />
+          ))}
+        </div>
+        <div className="hidden md:grid grid-cols-2 xl:grid-cols-4 gap-3.5">
           {Array.from({ length: 9 }).map((_, i) => (
             <div key={i} className="soc-panel rounded-xl h-28 animate-pulse" />
           ))}
         </div>
-        <div className="soc-panel rounded-xl h-[500px] animate-pulse" />
+        <div className="soc-panel rounded-xl h-[clamp(260px,calc(100dvh-22rem),460px)] md:h-[500px] animate-pulse" />
       </div>
     );
   }
@@ -229,73 +276,63 @@ export default function OverviewPage() {
   const statKeys = (
     Object.keys(data.stats) as Array<keyof OverviewData['stats']>
   ).filter((key) => key !== 'rejectedMtlsConnections');
-  const visibleServers = selectedServerId === 'all'
-    ? servers
-    : servers.filter((srv) => srv.id === selectedServerId);
-  const onlineServers = visibleServers.filter((srv) => srv.status === 'online').length;
-  const totalServers = visibleServers.length || data.stats.onlineVpsServers.value;
-  let configuredCollectors = 0;
-  let activeCollectors = 0;
-  visibleServers.forEach((srv) => {
-    Object.values(srv.agentHealth?.collectors || {}).forEach((collector) => {
-      if (collector.configured) {
-        configuredCollectors += 1;
-        if (collector.active) activeCollectors += 1;
-      }
-    });
-  });
-  const collectorHealthy = configuredCollectors === 0 || activeCollectors === configuredCollectors;
-
   return (
     <div className="space-y-3 md:space-y-5">
-      {/* Compact mobile security summary */}
+      {/* Phone command-center KPI grid */}
       <section
-        data-testid="security-summary"
-        aria-label="Mobile security summary"
-        className="md:hidden soc-panel rounded-xl p-3 space-y-2"
+        data-testid="mobile-kpi-grid"
+        aria-label="Mobile security statistics"
+        className="md:hidden grid grid-cols-3 gap-2"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${onlineServers === totalServers && totalServers > 0 ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-              VPS {onlineServers}/{totalServers} online
-            </span>
-          </div>
-          <span className={`text-[10px] font-mono tabular-nums shrink-0 ${collectorHealthy ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-            {configuredCollectors > 0
-              ? `${activeCollectors}/${configuredCollectors} collectors`
-              : collectorHealthy ? 'Collectors nominal' : 'Collector issues'}
+        {MOBILE_KPI_KEYS.map(({ key, label }) => {
+          const unavailable =
+            (key === 'successfulMtlsAuthentications' && successUnavailable) ||
+            (key === 'missingClientCertificates' && missingUnavailable);
+          const reason =
+            key === 'successfulMtlsAuthentications'
+              ? successUnavailableReason
+              : key === 'missingClientCertificates'
+              ? missingUnavailableReason
+              : undefined;
+          return (
+            <MobileStatCard
+              key={key}
+              metric={data.stats[key]}
+              label={label}
+              meta={STAT_META[key]}
+              unavailable={unavailable}
+              unavailableReason={reason}
+            />
+          );
+        })}
+      </section>
+
+      {/* Compact secondary metrics strip */}
+      <section
+        data-testid="mobile-summary-strip"
+        aria-label="Additional security statistics"
+        className="md:hidden soc-panel rounded-lg px-3 py-2 flex items-center text-[11px]"
+      >
+        <div className="flex-1 min-w-0">
+          <span className="text-slate-500 dark:text-slate-400">Allowed Events</span>
+          <span className="ml-1.5 font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+            {formatCompactNumber(data.stats.allowedConnections.value)}
           </span>
         </div>
-        <div className="flex flex-wrap gap-1.5 text-[10px]">
-          {([
-            ['Caddy', (data.telemetry?.Caddy || 0) > 0],
-            ['Firewall', (data.telemetry?.['Linux firewall'] || 0) > 0],
-            ['SSH', (data.telemetry?.SSH || 0) > 0],
-            ['Fail2Ban', (data.telemetry?.Fail2Ban || 0) > 0],
-            ['mTLS success', mtlsSuccessAvailable],
-            ['Missing cert', mtlsMissingAvailable],
-          ] as const).map(([label, healthy]) => (
-            <span
-              key={label}
-              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 ${
-                healthy
-                  ? 'border-emerald-500/20 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300'
-                  : 'border-amber-500/20 bg-amber-500/8 text-amber-700 dark:text-amber-300'
-              }`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${healthy ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-              {label}
-            </span>
-          ))}
+        <div className="w-px self-stretch bg-slate-200 dark:bg-slate-800 mx-3" />
+        <div className="flex-1 min-w-0">
+          <span className="text-slate-500 dark:text-slate-400">Countries Detected</span>
+          <span className="ml-1.5 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+            {formatCompactNumber(data.stats.countriesDetected.value)}
+          </span>
         </div>
       </section>
 
-      {/* Enterprise KPI statistic cards */}
+      {/* Tablet and desktop KPI grid */}
       <section
         data-testid="kpi-grid"
         aria-label="Key security statistics"
-        className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5"
+        className="hidden md:grid grid-cols-2 xl:grid-cols-4 gap-3.5"
       >
         {statKeys.map((key) => (
           <StatCard
@@ -319,7 +356,7 @@ export default function OverviewPage() {
 
       {/* Observed telemetry is distinct from unavailable / zero telemetry */}
       {data.telemetry && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="hidden md:flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
           <span className="font-medium text-slate-600 dark:text-slate-300">Observed telemetry:</span>
           {(['Caddy', 'Linux firewall', 'SSH', 'Fail2Ban'] as const).map((source) => {
             const count = data.telemetry?.[source] || 0;
@@ -350,7 +387,10 @@ export default function OverviewPage() {
 
       {/* Centerpiece: Real-Time Interactive Global Threat Map */}
       <section aria-label="Global threat map">
-        <GlobalThreatMap countryStats={data.topCountries} />
+        <GlobalThreatMap
+          countryStats={data.topCountries}
+          heightClass="h-[clamp(210px,calc(100dvh-26rem),520px)] md:h-[520px] lg:h-[600px] xl:h-[640px]"
+        />
       </section>
 
       {/* Primary Time-Series Analytics Row: Requests Over Time & Blocked vs Allowed */}
