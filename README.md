@@ -14,17 +14,23 @@
 ---
 
 xLab Threat Monitor is a single-container, self-hosted platform: FastAPI serves
-the approved React PWA, REST API, WebSocket stream and health endpoints. An
-existing external Caddy reverse proxy provides public HTTPS, mTLS, geographic
-restrictions and WireGuard reachability. There is no Nginx and no Caddy inside
-the application container.
+the approved React PWA, REST API, WebSocket stream and health endpoints. A
+separate private listener accepts agent telemetry. Standalone local
+administrator authentication is built in; an authenticating reverse proxy is
+optional, not required.
 
-Runtime dependencies are local: SQLite, local MaxMind GeoLite2 databases and a
-read-only Python agent. No paid APIs, cloud databases or external AI services are
-required at runtime.
+Runtime dependencies are local: SQLite, optional MaxMind GeoLite2 databases and a
+read-only Python agent. No paid APIs, cloud databases, external telemetry or AI
+services are required at runtime. Caddy, WireGuard, Proxmox, Cloudflare and mTLS
+are optional deployment choices.
+
+Start here: [QUICKSTART.md](QUICKSTART.md). Security policy:
+[SECURITY.md](SECURITY.md). Release readiness and limitations:
+[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md).
 
 ## Contents
 
+- [Quickstart](QUICKSTART.md)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Architecture](#architecture)
@@ -49,6 +55,11 @@ required at runtime.
 - [Security limitations](#security-limitations)
 - [Uninstallation](#uninstallation)
 - [Development and tests](#development-and-tests)
+- [Security policy](SECURITY.md)
+- [Upgrade guide](docs/UPGRADING.md)
+- [Performance notes](docs/PERFORMANCE.md)
+- [Contributing](CONTRIBUTING.md)
+- [License proposal](LICENSING.md)
 
 ## Features
 
@@ -66,6 +77,12 @@ required at runtime.
   unknown-location handling and no invented coordinates.
 - SQLite WAL storage with indexed queries, batched writes, retention, bounded
   maintenance and storage status.
+- Standalone local administrator login with scrypt password hashing, opaque
+  server-side sessions, CSRF protection, login rate limiting and logout/password
+  change. Optional trusted reverse-proxy identity mode remains available.
+- Isolated dashboard and agent listeners: the public dashboard listener returns
+  404 for `/api/agent/*`; the private agent listener serves only agent/health
+  routes.
 - Authenticated WebSocket streaming with origin validation, bounded queues,
   slow-client handling, heartbeats and reconnect resync.
 - Single non-root application container serving the PWA, API, WebSocket and
@@ -135,9 +152,10 @@ Agent ingestion is a separate boundary:
 - Agent credentials cannot call dashboard, analytics, settings, server-management
   or WebSocket endpoints.
 - Agent requests are restricted to `AGENT_ALLOWED_ADDRESSES`.
-- Caddy must not proxy `/api/agent/*` publicly.
-- The recommended layout uses a dedicated WireGuard ingestion listener
-  (`AGENT_BIND_ADDRESS:AGENT_PORT`) separate from the dashboard listener.
+- Do not proxy `/api/agent/*` publicly. The dashboard listener also returns 404
+  for these routes.
+- The agent listener (`AGENT_BIND_ADDRESS:AGENT_PORT`, container `8001`) is
+  isolated from the dashboard listener and must remain private.
 
 ## Requirements
 
@@ -145,8 +163,8 @@ Central host:
 
 - Debian/Ubuntu LXC/VM with Docker Engine and Docker Compose v2.
 - 2 CPU cores, 2 GB RAM, 16 GB storage recommended.
-- Existing external Caddy with public HTTPS/mTLS and private WireGuard
-  connectivity.
+- Optional external Caddy/authenticated proxy with HTTPS or mTLS, if you choose
+  `trusted_proxy` mode. Standalone local auth needs only the app listener.
 - Optional local MaxMind GeoLite2 Country, City and ASN databases.
 
 Monitored VPS:
@@ -159,22 +177,23 @@ Monitored VPS:
 
 ## Deployment checklist
 
-- [ ] Create a dedicated Proxmox LXC/VM and enable Docker.
-- [ ] Clone the repository.
-- [ ] Copy `.env.example` to `.env`.
-- [ ] Generate a strong `DASHBOARD_PROXY_SECRET` with `openssl rand -hex 32`.
-- [ ] Set `BIND_ADDRESS` to the WireGuard/LAN address used by Caddy (or loopback).
-- [ ] Set `TRUSTED_PROXY_ADDRESSES` to Caddy's exact source address.
+- [ ] Provision a Linux VM/LXC or host with Docker (Proxmox is optional).
+- [ ] Clone the repository and copy `.env.example` to `.env`.
+- [ ] Choose `DASHBOARD_AUTH_MODE=local` (standalone) or `trusted_proxy`.
+- [ ] For local mode, complete first-run setup with the token from
+      `docker compose exec app cat /data/db/setup-token`, or set
+      `DASHBOARD_SETUP_TOKEN`.
+- [ ] For trusted-proxy mode, generate `DASHBOARD_PROXY_SECRET` and set exact
+      `TRUSTED_PROXY_ADDRESSES`.
+- [ ] Set `BIND_ADDRESS` to loopback or the intended private/LAN address.
 - [ ] Set `AGENT_BIND_ADDRESS`/`AGENT_PORT` and `AGENT_ALLOWED_ADDRESSES` for the
       private agent listener.
-- [ ] Restrict the dashboard and agent ports with the host/WireGuard firewall.
-- [ ] Configure Caddy mTLS, identity injection, proxy secret and `/api/agent/*`
-      blocking.
+- [ ] Restrict the dashboard and agent ports with the host firewall.
 - [ ] Optionally install GeoLite2 databases in `./geoip`.
 - [ ] Run `docker compose up -d --build` and verify `/ready`.
 - [ ] Create each VPS server entry and install the agent.
 - [ ] Configure Caddy/firewall/SSH log sources on each VPS.
-- [ ] Verify events, analytics, WebSockets and privacy mode.
+- [ ] Verify events, analytics, WebSockets, login/logout and privacy mode.
 
 ## Docker deployment
 
@@ -183,20 +202,25 @@ git clone https://github.com/CJNG20u/threat-monitor.git
 cd threat-monitor
 cp .env.example .env
 
-# Generate once; never commit the result.
-openssl rand -hex 32
-
-# Edit .env with your public URL, binding addresses and secrets.
+# Edit .env with your binding addresses. Local auth needs no proxy secret.
 mkdir -p geoip   # optional GeoLite2 mount
 docker compose up -d --build
 docker compose ps
 curl -fsS http://127.0.0.1:8000/ready
 ```
 
-The application image is a multi-stage build: Node builds the committed React
-PWA, then the compiled assets are copied into the Python runtime image. FastAPI
+Alternatively use a published release image from GHCR (when a release is
+approved) by replacing the Compose `build:` block with:
+`image: ghcr.io/cjng20u/threat-monitor:<version>`. Images are built for
+`linux/amd64` and `linux/arm64` from release tags.
+
+On first start, complete setup with
+`docker compose exec app cat /data/db/setup-token` and open the dashboard. The
+application image is a multi-stage build: Node builds the committed React PWA,
+then the compiled assets are copied into the Python runtime image. FastAPI
 serves the PWA shell, hashed assets, PWA manifest/service worker/icons, REST API,
-WebSocket endpoint, `/health` and `/ready`.
+WebSocket endpoint, `/health` and `/ready` on the dashboard listener. A second
+private listener serves only agent routes.
 
 One persistent volume `xlab-db` stores SQLite. `./geoip` is mounted read-only.
 
@@ -240,8 +264,12 @@ openssl rand -hex 32
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
-Set `DASHBOARD_PROXY_SECRET` to that value in `.env`. Startup fails if the
-secret is missing, a documented placeholder, too short, or too low-diversity.
+For standalone local authentication, no proxy secret is required. On first
+start, read the one-time setup token with
+`docker compose exec app cat /data/db/setup-token` (or set
+`DASHBOARD_SETUP_TOKEN`). For `trusted_proxy` mode, set
+`DASHBOARD_PROXY_SECRET` to a generated value; startup fails if it is missing, a
+documented placeholder, too short or too low-diversity.
 `DASHBOARD_AUTH_MODE=disabled` is refused outside tests.
 
 Important settings:
@@ -252,8 +280,11 @@ Important settings:
 | `AGENT_BIND_ADDRESS` / `AGENT_PORT` | Separate private agent ingestion listener. |
 | `PUBLIC_URL` | Public dashboard origin. |
 | `AGENT_PUBLIC_URL` | Private agent ingestion origin used in install commands. |
-| `DASHBOARD_AUTH_MODE` | `trusted_proxy` (recommended) or `token` for automation. |
-| `DASHBOARD_PROXY_SECRET` | Caddy-injected shared secret; ≥32 characters. |
+| `DASHBOARD_AUTH_MODE` | `local` (default), `trusted_proxy`, or `token` for automation. |
+| `DASHBOARD_SETUP_TOKEN` | Optional one-time first-run token. Otherwise `/data/db/setup-token`. |
+| `SESSION_TTL_HOURS` | Absolute local session lifetime, default 24 hours. |
+| `SESSION_IDLE_MINUTES` | Local session idle timeout, default 60 minutes. |
+| `DASHBOARD_PROXY_SECRET` | Proxy-injected shared secret; required only in trusted_proxy mode. |
 | `TRUSTED_PROXY_ADDRESSES` | Exact Caddy source IPs, `/32` or `/128` only. |
 | `AGENT_API_ENABLED` | Enables the private agent API. |
 | `AGENT_ALLOWED_ADDRESSES` | Explicit private agent source addresses/networks. |
@@ -387,16 +418,19 @@ the dashboard Caddy must return 404 for `/api/agent/*`. If that private listener
 is plain HTTP over WireGuard, pass `--allow-insecure-http` (explicit opt-in) or
 configure a private-CA HTTPS endpoint. TLS verification cannot be disabled.
 
-The installer creates a no-shell `xlab-agent` account, `/opt/xlab-agent`,
+The installer creates a no-shell `xlab-agent` account, installs the Python
+package under `/opt/xlab-agent`, sets `PYTHONPATH`, creates
 `/etc/xlab-agent/config.yaml` (0640), `/etc/xlab-agent/agent.token` (0600),
-`/var/lib/xlab-agent`, and a hardened systemd unit. It is idempotent and
-preserves configuration, credentials, offsets and queued events.
+`/var/lib/xlab-agent`, and a hardened systemd unit. It auto-detects common
+Caddy, SSH and firewall logs and grants only the corresponding log groups. It is
+idempotent and preserves configuration, credentials, offsets and queued events.
 
 Check:
 
 ```bash
 systemctl status xlab-agent
-sudo -u xlab-agent /opt/xlab-agent/venv/bin/python -m xlab_agent status \
+sudo -u xlab-agent env PYTHONPATH=/opt/xlab-agent \
+  /opt/xlab-agent/venv/bin/python -m xlab_agent status \
   --config /etc/xlab-agent/config.yaml
 ```
 
@@ -609,9 +643,12 @@ backup before major upgrades. Agent upgrades are described above.
 
 | Symptom | Check |
 | --- | --- |
-| `DASHBOARD_PROXY_SECRET must be set` | `.env`/secret manager has a strong secret; Compose interpolation is intentional. |
-| Dashboard returns 403 | `TRUSTED_PROXY_ADDRESSES` must equal Caddy's actual peer address; Caddy must inject the proxy secret. |
-| Dashboard returns 401 | Caddy mTLS produced no client subject/identity header. |
+| Setup token missing | Read `/data/db/setup-token` or set `DASHBOARD_SETUP_TOKEN`; the file is deleted after setup. |
+| Login page loops / cookie not stored | Use HTTPS, or set `SESSION_COOKIE_SECURE=false` only for trusted plain HTTP. |
+| Lost local admin password | `docker compose exec -e XLAB_ADMIN_PASSWORD='...' app python -m app reset-password --username admin` |
+| `DASHBOARD_PROXY_SECRET must be set` | Trusted-proxy mode requires a strong secret; local mode does not. |
+| Dashboard returns 403 in proxy mode | `TRUSTED_PROXY_ADDRESSES` must equal Caddy's actual peer address; Caddy must inject the proxy secret. |
+| Dashboard returns 401 | No local session, or trusted proxy produced no identity header. |
 | WebSocket rejected | Origin Host must match Caddy public Host; Caddy must inject identity/secret. |
 | Agent 403 | Agent source is not in `AGENT_ALLOWED_ADDRESSES`; do not proxy agents through Caddy. |
 | Agent 401 | Enrollment token expired/used or agent credential revoked. |
@@ -623,13 +660,26 @@ backup before major upgrades. Agent upgrades are described above.
 
 More: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
+## Production readiness and limitations
+
+This repository is prepared for a first public self-hosted release but is not
+declared production-ready until the open items in
+[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) are resolved. The dashboard
+reports observed telemetry, not confirmed attacks. Rate-limited or unlogged
+traffic is absent. GeoIP is approximate. mTLS evidence depends on the configured
+Caddy markers and a fresh agent heartbeat. Read
+[docs/METRICS.md](docs/METRICS.md) before using counts in an incident report.
+
 ## Security limitations
 
-- Dashboard security depends on the external Caddy mTLS and network restrictions.
-  The app does not compensate for an open Caddy route.
-- If the dashboard port is reachable directly by an attacker who also knows the
-  proxy secret and identity header, the surrounding network policy has failed.
-  Keep the port private and firewall it to Caddy only.
+- Standalone local auth depends on a strong administrator password, TLS or a
+  trusted private network, and host/firewall restrictions. There is no MFA or
+  self-service password reset yet.
+- In trusted-proxy mode, dashboard security depends on the external proxy and
+  network restrictions. If the proxy secret and identity header leak and the port
+  is directly reachable, the surrounding network policy has failed.
+- The agent listener must never be exposed publicly; the app isolates its routes
+  but does not replace host firewall policy.
 - Privacy mode is a screenshot-protection feature, not an authorization boundary.
 - Firewall logs are incomplete when rate-limited; unlogged traffic cannot be
   counted.

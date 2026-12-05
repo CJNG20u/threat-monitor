@@ -5,6 +5,26 @@ server filter. Empty databases return zero/empty values. Nothing is fabricated.
 The previous equal-length time window is used only for real comparison values;
 if the previous window is empty, percentage change is `0`.
 
+
+## Reading counts safely
+
+These terms are deliberately distinct:
+
+- **Observed HTTP Requests** — HTTP records present in Caddy access logs. This is
+  not a count of unique visitors, attacks or blocked traffic.
+- **Security Events** — stored telemetry classified by evidence. A classification
+  is a conservative interpretation, not a confirmed incident.
+- **Blocked Events / Blocked Requests** — events where the observed action was a
+  denial (`blocked`), or a documented explicit marker such as a missing-client
+  certificate. Generic HTTP failures and 495/496 are not automatically attributed
+  to a certificate cause.
+- **Confirmed attacks** — never asserted by this product. Only an operator,
+  correlated evidence or a separate IDS/IPS can confirm an attack.
+
+Log sampling, rate limiting, firewall logging configuration, retention, agent
+outages and missing datasets can all undercount reality. GeoIP is approximate.
+Treat dashboards as evidence for investigation, not proof.
+
 ## Overview
 
 | Metric | Definition |

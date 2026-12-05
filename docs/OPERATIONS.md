@@ -22,9 +22,11 @@ Edit `.env`/secret storage, then:
 docker compose up -d
 ```
 
-Startup intentionally fails if `DASHBOARD_PROXY_SECRET` is missing, a placeholder,
-too short or low-diversity; if trusted proxy addresses are broad or malformed; or
-if authentication is disabled in production. There is no fallback secret.
+In local auth mode, complete first-run setup with the token from
+`docker compose exec app cat /data/db/setup-token` (or `DASHBOARD_SETUP_TOKEN`).
+In trusted-proxy mode, startup fails if `DASHBOARD_PROXY_SECRET` is missing, a
+placeholder, too short or low-diversity, or if trusted proxy addresses are broad
+or malformed. Authentication cannot be disabled in production.
 
 ## Retention and storage
 
@@ -37,6 +39,13 @@ vacuum.
 Dashboard-authenticated `GET /api/system/status` returns database size, event
 count, oldest/latest event, retention days, storage limit, available storage, last
 cleanup and warnings. `/ready` reports GeoIP status/age.
+
+Run one bounded maintenance pass on demand (dashboard write authentication and
+CSRF required in local mode):
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8000/api/system/maintenance
+```
 
 ## Backup
 
@@ -116,7 +125,8 @@ Measure:
 ```bash
 docker stats --no-stream
 systemctl status xlab-agent
-sudo -u xlab-agent /opt/xlab-agent/venv/bin/python -m xlab_agent status \
+sudo -u xlab-agent env PYTHONPATH=/opt/xlab-agent \
+  /opt/xlab-agent/venv/bin/python -m xlab_agent status \
   --config /etc/xlab-agent/config.yaml
 ```
 

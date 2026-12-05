@@ -10,9 +10,9 @@ The production image is a multi-stage build:
    assets, PWA manifest/service worker/icons, REST API, WebSocket endpoint and
    health endpoints from one non-root process.
 
-There is no Nginx and no Caddy inside the application container. The existing
-external Caddy terminates public TLS/mTLS, applies geographic policy and reaches
-the dashboard listener through private WireGuard.
+There is no Nginx and no Caddy inside the application container. An external
+Caddy or other authenticated proxy is optional; standalone local administrator
+authentication is built in.
 
 ## Components
 
@@ -23,36 +23,41 @@ the dashboard listener through private WireGuard.
   short-lived readers; migrations run at startup.
 - **Agent** — Python systemd service on each VPS. Tails files/journald, parses,
   redacts, deduplicates, quarantines bad records and persists a bounded queue.
-- **Existing Caddy** — operator-provided external mTLS/geo reverse proxy. It is
-  not part of the production Compose stack.
+- **Optional reverse proxy** — operator-provided TLS/mTLS/geo/identity proxy. It
+  is not part of the production Compose stack and is not required for local auth.
 - **GeoIP** — local MaxMind GeoLite2 Country/City/ASN files; reloaded when files
   change.
 
 ## Traffic paths
 
 ```text
-Browser (mTLS) → external Caddy → dashboard listener (private) → FastAPI
-Agent → private/authenticated listener → FastAPI → validation → queue
-                                                      ↓
-                                               SQLite WAL → analytics / WebSocket
+Browser (local session or optional authenticated proxy)
+  → dashboard listener :8000 → dashboard APIs + PWA + WebSocket
+Agent → agent listener :8001 → agent APIs only
+                              ↓
+                       validation → bounded queue → SQLite WAL → analytics
 ```
 
-The dashboard listener and agent listener are separate published ports mapped to
-the same container port. Network policy restricts each to its intended peer set.
+`python -m app` starts both listeners in one process sharing one lifespan,
+database and writer. `ListenerBoundary` enforces route isolation: the dashboard
+listener returns 404 for `/api/agent/*`; the agent listener serves only
+`/api/agent/*` and health/version endpoints. Both host bindings default to
+loopback.
 
 ## Authorization boundaries
 
 | Caller | Credential | Allowed |
 | --- | --- | --- |
-| Operator/browser | Caddy mTLS + injected identity + proxy secret from an exact peer | Dashboard reads/writes, WebSocket |
-| API automation | `DASHBOARD_API_TOKEN` only in token mode | Dashboard APIs |
+| Local administrator | Scrypt password + opaque HttpOnly session + CSRF header | Dashboard reads/writes, WebSocket |
+| Trusted proxy browser | Verified proxy identity + proxy secret from an exact peer | Dashboard reads/writes, WebSocket |
+| API automation | `DASHBOARD_API_TOKEN` | Dashboard APIs |
 | VPS agent | Per-server bearer credential | Enrollment, events, heartbeat |
 | Agent credential | Same agent bearer | **No** dashboard/admin/WebSocket access |
 
-The dashboard trust decision uses the actual TCP peer (`request.client.host`),
-the proxy secret and the identity header. Forwarded client IP headers are never
-authoritative for this decision. Agent ingestion is separately restricted to
-`AGENT_ALLOWED_ADDRESSES`.
+The trusted-proxy decision uses the actual TCP peer (`request.client.host`), the
+proxy secret and the identity header. Forwarded client IP headers are never
+authoritative. Agent ingestion is separately restricted to
+`AGENT_ALLOWED_ADDRESSES` and the isolated agent listener.
 
 ## Storage model
 
@@ -62,6 +67,9 @@ authoritative for this decision. Agent ingestion is separately restricted to
   revocation/expiry/last-use.
 - `events` — normalized events with indexed time, server, source, IP,
   classification, country, port and domain columns.
+- `dashboard_users` — local administrators with salted scrypt password hashes.
+- `dashboard_sessions` — hashed opaque session tokens, CSRF tokens, expiry and
+  revocation state.
 - `settings` — non-sensitive UI preferences, retention override, cleanup state.
 - `schema_migrations` — applied migrations.
 

@@ -178,3 +178,12 @@ Remaining limitation: stock Caddy installations may not emit explicit CRL/revoca
 - [x] Caddy marker ordering, PWA/geographic exclusions and privacy constraints are documented.
 
 Verification: backend **40 passed**, agent **30 passed**, frontend **11 passed**, Playwright **4 passed / 1 screenshot-generation skipped**, Caddy fixture and single-container Docker health passed.
+
+## Public Release Preparation
+
+See [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for the current release
+gate, completed security/installation work, unresolved risks and deployment
+instructions. The later release-candidate verification is backend **47 passed**,
+agent **30 passed**, frontend **15 passed**, Playwright **4 passed / 1 screenshot
+test skipped**, plus Docker first-run setup, listener isolation, backup/restore and
+Caddy trust-boundary checks.

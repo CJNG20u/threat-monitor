@@ -17,7 +17,8 @@ Without `XLAB_ENROLLMENT_TOKEN`, the service is installed but not started.
 Enroll manually:
 
 ```bash
-sudo -u xlab-agent env XLAB_ENROLLMENT_TOKEN='xlab_enroll_...' \
+sudo -u xlab-agent env PYTHONPATH=/opt/xlab-agent \
+  XLAB_ENROLLMENT_TOKEN='xlab_enroll_...' \
   /opt/xlab-agent/venv/bin/python -m xlab_agent enroll \
   --config /etc/xlab-agent/config.yaml
 sudo systemctl start xlab-agent
@@ -31,7 +32,7 @@ sudo systemctl start xlab-agent
 | `/etc/xlab-agent/agent.token` | Agent bearer credential (0600) |
 | `/var/lib/xlab-agent/state.json` | File inodes/offsets, journald cursors |
 | `/var/lib/xlab-agent/queue.db` | Persistent bounded offline queue |
-| `/opt/xlab-agent` | Application and virtual environment |
+| `/opt/xlab-agent` | Python package and virtual environment (`PYTHONPATH`) |
 | `/etc/systemd/system/xlab-agent.service` | Hardened systemd unit |
 
 ## Collectors
