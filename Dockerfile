@@ -23,7 +23,14 @@ RUN groupadd --gid 10001 xlab \
 
 WORKDIR /app
 COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+# Apply current Debian security updates to the slim base, then install the
+# audited runtime set. Remove build-only Python tooling from the runtime image.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir --upgrade "urllib3>=2.8.0,<3.0.0" \
+    && python -m pip uninstall -y pip setuptools wheel msgpack
 
 COPY backend/app ./app
 COPY backend/migrations ./migrations

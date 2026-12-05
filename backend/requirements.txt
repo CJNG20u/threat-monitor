@@ -7,3 +7,4 @@ aiosqlite==0.22.1
 pydantic==2.14.4
 geoip2==5.4.0
 pycountry==24.6.1
+urllib3>=2.8.0,<3.0.0
