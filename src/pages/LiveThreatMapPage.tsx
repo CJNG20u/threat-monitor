@@ -53,19 +53,19 @@ export default function LiveThreatMapPage() {
     .slice(0, 26);
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+    <div className="space-y-3 md:space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 md:gap-4 items-stretch">
         {/* Expanded Command Center Map */}
         <div className="xl:col-span-9">
           <GlobalThreatMap
             countryStats={countries}
-            heightClass="h-[560px] lg:h-[680px] xl:h-[740px]"
+            heightClass="h-[320px] sm:h-[420px] md:h-[560px] lg:h-[680px] xl:h-[740px]"
             expandedMode
           />
         </div>
 
         {/* Live Telemetry Side Stream */}
-        <div className="xl:col-span-3 soc-panel rounded-xl flex flex-col max-h-[800px] overflow-hidden">
+        <div className="xl:col-span-3 soc-panel rounded-xl flex flex-col max-h-[420px] xl:max-h-[800px] overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">

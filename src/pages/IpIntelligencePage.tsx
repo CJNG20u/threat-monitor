@@ -87,12 +87,12 @@ export default function IpIntelligencePage() {
   const hasTarget = Boolean(inspectedIp.trim());
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 md:space-y-5">
       {/* Search & Quick Select Header */}
-      <div className="soc-panel rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="soc-panel rounded-xl p-3 md:p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 md:gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
               IP Address Investigation
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -152,8 +152,8 @@ export default function IpIntelligencePage() {
       ) : (
         <>
           {/* Core Profile + Interactive Map */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            <div className="soc-panel rounded-xl p-5 xl:col-span-7 space-y-4">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 md:gap-4">
+            <div className="soc-panel rounded-xl p-3.5 md:p-5 xl:col-span-7 space-y-3 md:space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
                 <div>
                   <div className="font-mono text-xl font-bold text-slate-900 dark:text-slate-100">

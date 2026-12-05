@@ -112,6 +112,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     <div className="min-h-screen flex soc-canvas-bg text-slate-900 dark:text-slate-100">
       {/* Desktop Collapsible Left Sidebar */}
       <aside
+        data-testid="desktop-sidebar"
         className={`hidden md:flex flex-col shrink-0 border-r border-slate-200 dark:border-slate-800/85 bg-white/95 dark:bg-[#080d1b]/95 transition-[width] duration-200 sticky top-0 h-screen z-30 ${
           collapsed ? 'w-[72px]' : 'w-[248px]'
         }`}
@@ -279,41 +280,48 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Main Content Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Command Bar */}
-        <header className="sticky top-0 z-20 bg-white/92 dark:bg-[#070c18]/92 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/85">
-          <div className="px-4 lg:px-6 h-16 flex items-center justify-between gap-3">
+        <header className="sticky top-[env(safe-area-inset-top)] z-20 bg-white/92 dark:bg-[#070c18]/92 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/85">
+          <div className="px-3 md:px-4 lg:px-6 py-2 md:py-0 md:h-16 flex flex-wrap md:flex-nowrap items-center justify-between gap-2 md:gap-3">
             {/* Left: Mobile menu + Page Context */}
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1 md:flex-none">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="md:hidden p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="md:hidden p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 aria-label="Open navigation"
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div className="flex items-center gap-2 md:hidden">
-                <BrandLogo size={26} />
+              <div className="flex items-center gap-2 md:hidden shrink-0">
+                <BrandLogo size={24} />
               </div>
-              <div className="min-w-0">
-                <h1 className="font-display text-base lg:text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+              <div className="min-w-0 flex-1">
+                <h1
+                  data-testid="page-title"
+                  title={activeNav.label}
+                  className="font-display text-[15px] leading-tight md:text-base lg:text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate"
+                >
                   {activeNav.label}
                 </h1>
+                <p className="md:hidden text-[10px] leading-tight text-slate-500 dark:text-slate-400 truncate">
+                  {connectionLabel}
+                </p>
               </div>
               {settings.demoMode && (
-                <span className="hidden sm:inline text-xs font-medium text-amber-600 dark:text-amber-400 whitespace-nowrap shrink-0">
+                <span className="hidden lg:inline text-xs font-medium text-amber-600 dark:text-amber-400 whitespace-nowrap shrink-0">
                   · Demonstration Mode
                 </span>
               )}
             </div>
 
             {/* Right: VPS Selector, Time Range, Quick Privacy Toggle */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 w-full md:w-auto md:shrink-0 order-3 md:order-none">
               {/* Global VPS Selector */}
               <select
                 value={selectedServerId}
                 onChange={(e) => setSelectedServerId(e.target.value)}
                 aria-label="Filter by VPS server"
-                className="h-9 max-w-[145px] sm:max-w-[185px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 cursor-pointer"
+                className="h-10 md:h-9 min-w-0 flex-1 md:flex-none md:max-w-[185px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 cursor-pointer"
               >
                 <option value="all">All VPS Servers ({servers.length})</option>
                 {servers.map((srv) => (
@@ -350,7 +358,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 value={timeRange.preset}
                 onChange={(e) => handleSelectPreset(e.target.value as TimeRangePreset)}
                 aria-label="Time range"
-                className="lg:hidden h-9 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2 text-xs font-medium text-slate-800 dark:text-slate-200"
+                className="lg:hidden h-10 md:h-9 w-[104px] md:w-auto shrink-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2 text-xs font-medium text-slate-800 dark:text-slate-200"
               >
                 <option value="1h">Last 1h</option>
                 <option value="24h">Last 24h</option>
@@ -363,7 +371,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <button
                 type="button"
                 onClick={togglePrivacyMode}
-                className={`h-9 inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`h-10 md:h-9 w-10 md:w-auto inline-flex items-center justify-center md:justify-start gap-1.5 px-0 md:px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   settings.privacyMode
                     ? 'border-cyan-500/50 bg-cyan-500/12 text-cyan-700 dark:text-cyan-300'
                     : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -372,7 +380,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 aria-pressed={settings.privacyMode}
               >
                 {settings.privacyMode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{settings.privacyMode ? 'Privacy On' : 'Privacy'}</span>
+                <span className="hidden lg:inline">{settings.privacyMode ? 'Privacy On' : 'Privacy'}</span>
               </button>
 
               <div className="hidden xl:block">
@@ -383,7 +391,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           {/* Custom Date Range Inline Row */}
           {(showCustomDates || timeRange.preset === 'custom') && (
-            <div className="px-4 lg:px-6 py-2 border-t border-slate-200 dark:border-slate-800/80 bg-slate-50/90 dark:bg-[#0a1020] flex flex-wrap items-center gap-3 text-xs">
+            <div className="px-3 md:px-4 lg:px-6 py-2 border-t border-slate-200 dark:border-slate-800/80 bg-slate-50/90 dark:bg-[#0a1020] flex flex-wrap items-center gap-2 md:gap-3 text-xs">
               <span className="font-medium text-slate-600 dark:text-slate-300">Custom Range:</span>
               <label className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
                 <span>From</span>
@@ -397,7 +405,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       customStart: e.target.value,
                     })
                   }
-                  className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  className="min-w-0 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100"
                 />
               </label>
               <label className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
@@ -420,7 +428,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           {/* Subtle Privacy Mode Notice Bar */}
           {settings.privacyMode && (
-            <div className="px-4 lg:px-6 py-1.5 border-t border-cyan-500/20 bg-cyan-500/8 flex items-center justify-between text-[11px] text-cyan-800 dark:text-cyan-300">
+            <div className="px-3 md:px-4 lg:px-6 py-1.5 border-t border-cyan-500/20 bg-cyan-500/8 flex items-start md:items-center justify-between gap-2 text-[10px] md:text-[11px] text-cyan-800 dark:text-cyan-300">
               <div className="flex items-center gap-2">
                 <Shield className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -439,17 +447,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </header>
 
         {/* Main Workspace Scrollable Viewport */}
-        <main className="flex-1 p-4 md:p-6 pb-24 md:pb-8 w-full">
+        <main className="flex-1 px-3 py-3 md:p-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 w-full min-w-0">
           {children}
         </main>
       </div>
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
+        data-testid="mobile-bottom-nav"
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#080d1b]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe"
       >
-        <div className="grid grid-cols-5 h-14">
+        <div className="grid grid-cols-5 h-14 min-h-14">
           {MOBILE_BOTTOM_TABS.map((id) => {
             const item = NAV_ITEMS.find((n) => n.id === id)!;
             const Icon = item.icon;

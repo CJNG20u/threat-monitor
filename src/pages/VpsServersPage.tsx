@@ -273,21 +273,21 @@ resource_limits:
       : 'text-red-500 dark:text-red-400';
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 md:space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 md:gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
             Monitored VPS Infrastructure ({servers.length})
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
             Centralized health, agent heartbeat, Caddy, firewall, and SSH collector telemetry across remote Linux nodes
           </p>
         </div>
         <button
           type="button"
           onClick={openWizard}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition-colors whitespace-nowrap cursor-pointer"
+          className="inline-flex w-full sm:w-auto justify-center items-center gap-2 px-4 py-2.5 sm:py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition-colors whitespace-nowrap cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Add VPS Server</span>
@@ -296,15 +296,15 @@ resource_limits:
 
       {/* VPS Fleet Cards */}
       {serversLoading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="soc-panel rounded-xl h-72 animate-pulse" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4">
           {servers.map((srv) => (
-            <article key={srv.id} className="soc-panel rounded-xl p-5 flex flex-col gap-4">
+            <article key={srv.id} className="soc-panel rounded-xl p-3.5 md:p-5 flex flex-col gap-3 md:gap-4 min-w-0">
               {/* Top Title & Status */}
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -338,14 +338,14 @@ resource_limits:
               </div>
 
               {/* Resource Gauges */}
-              <div className="grid grid-cols-3 gap-3 pt-1">
+              <div className="grid grid-cols-3 gap-2 md:gap-3 pt-1">
                 <UsageBar label="CPU" value={srv.cpuUsage} icon={Cpu} />
                 <UsageBar label="RAM" value={srv.ramUsage} icon={MemoryStick} />
                 <UsageBar label="Disk" value={srv.diskUsage} icon={HardDrive} />
               </div>
 
               {/* Traffic & Uptime Summary */}
-              <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-200 dark:border-slate-800/80 text-xs">
+              <div className="grid grid-cols-3 gap-2 py-2.5 md:py-3 border-y border-slate-200 dark:border-slate-800/80 text-[11px] md:text-xs">
                 <div>
                   <div className="text-slate-500">Uptime</div>
                   <div className="font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 mt-0.5">
@@ -366,7 +366,23 @@ resource_limits:
                 </div>
               </div>
 
-              <CollectorHealthPanel server={srv} />
+              <div className="hidden md:block">
+                <CollectorHealthPanel server={srv} />
+              </div>
+              <details
+                data-testid="server-diagnostics"
+                className="md:hidden rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/35 px-3 py-2"
+              >
+                <summary className="cursor-pointer list-none flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  <span>Agent diagnostics</span>
+                  <span className="font-mono tabular-nums text-slate-500">
+                    {srv.agentHealth?.queueDepth ? `Q ${srv.agentHealth.queueDepth}` : srv.agentVersion || 'details'}
+                  </span>
+                </summary>
+                <div className="mt-2">
+                  <CollectorHealthPanel server={srv} />
+                </div>
+              </details>
 
               {/* Collector Services Status + Actions */}
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -416,7 +432,7 @@ resource_limits:
                       setSelectedServerId(srv.id);
                       setCurrentPage('overview');
                     }}
-                    className="text-cyan-600 dark:text-cyan-400 font-medium hover:underline cursor-pointer"
+                    className="min-h-9 inline-flex items-center text-cyan-600 dark:text-cyan-400 font-medium hover:underline cursor-pointer"
                   >
                     Filter Dashboard
                   </button>
@@ -441,11 +457,11 @@ resource_limits:
       {/* Add Server Wizard Modal */}
       {wizardOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 md:p-4 backdrop-blur-xs"
           onClick={() => setWizardOpen(false)}
         >
           <div
-            className="w-full max-w-xl rounded-xl bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            className="w-full max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-xl bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">

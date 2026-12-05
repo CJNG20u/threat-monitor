@@ -56,7 +56,7 @@ test('privacy mode masks source IPs in the visible interface', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Privacy On', exact: true })).toBeVisible();
   await expect(page.getByText('Privacy Mode enabled', { exact: false })).toBeVisible();
   // Demo data contains IPv4 source addresses; privacy mode must mask them.
-  await expect(page.getByText(/185\.220\.•••/).first()).toBeVisible();
+  await expect(page.getByText(/185\.220\.•••/).filter({ visible: true }).first()).toBeVisible();
 });
 
 test('PWA manifest and installable app shell are served', async ({ page }) => {
@@ -70,4 +70,141 @@ test('PWA manifest and installable app shell are served', async ({ page }) => {
   expect(body.name).toBe('xLab Threat Monitor');
   expect(body.display).toBe('standalone');
   expect((await page.request.get('/sw.js')).ok()).toBeTruthy();
+});
+
+async function assertNoHorizontalScroll(page: import('@playwright/test').Page) {
+  await expect
+    .poll(async () =>
+      page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+    )
+    .toBe(true);
+}
+
+const PHONE_WIDTHS = [320, 360, 390, 412, 430];
+
+for (const width of PHONE_WIDTHS) {
+  test(`mobile layout has two-column KPIs and no overflow at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await enableDemoMode(page);
+    await page.goto('/');
+    await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
+    await assertNoHorizontalScroll(page);
+
+    const kpiGrid = page.getByTestId('kpi-grid');
+    await expect(kpiGrid).toBeVisible();
+    const columns = await kpiGrid.evaluate(
+      (element) => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length
+    );
+    expect(columns).toBe(2);
+
+    const firstCard = kpiGrid.locator(':scope > div').first();
+    const cardBox = await firstCard.boundingBox();
+    expect(cardBox?.height || 0).toBeLessThan(180);
+
+    await expect(page.getByTestId('security-summary')).toBeVisible();
+    await expect(page.getByTestId('mobile-bottom-nav')).toBeVisible();
+    await expect(page.getByTestId('page-title')).toBeVisible();
+
+    const serverSelect = page.getByLabel('Filter by VPS server');
+    const selectBox = await serverSelect.boundingBox();
+    expect((selectBox?.x || 0) + (selectBox?.width || 0)).toBeLessThanOrEqual(width);
+
+    const mapBox = await page.getByTestId('threat-map').boundingBox();
+    expect(mapBox?.height || 0).toBeLessThan(480);
+  });
+}
+
+test('mobile event table becomes event cards and server diagnostics expand', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enableDemoMode(page);
+  await page.goto('/');
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
+
+  await page.getByTestId('mobile-bottom-nav').getByRole('button', { name: 'Events', exact: true }).click();
+  await expect(page.getByText('Live Security Event Feed')).toBeVisible();
+  await expect(page.getByTestId('mobile-event-cards')).toBeVisible();
+  await expect(page.getByTestId('desktop-event-table')).toBeHidden();
+  expect(await page.getByTestId('mobile-event-cards').locator('button').count()).toBeGreaterThan(0);
+  await assertNoHorizontalScroll(page);
+
+  await page.getByTestId('mobile-bottom-nav').getByRole('button', { name: 'Servers', exact: true }).click();
+  await expect(page.getByText(/Monitored VPS Infrastructure/)).toBeVisible();
+  const diagnostics = page.getByTestId('server-diagnostics').first();
+  await expect(diagnostics).toBeVisible();
+  await diagnostics.locator('summary').click();
+  await expect.poll(async () => diagnostics.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(true);
+  await assertNoHorizontalScroll(page);
+});
+
+test('mobile live map page stays compact without overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enableDemoMode(page);
+  await page.goto('/');
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
+  await page.getByTestId('mobile-bottom-nav').getByRole('button', { name: 'Map', exact: true }).click();
+  await expect(page.getByText('Live Vector Stream')).toBeVisible();
+  const mapBox = await page.getByTestId('threat-map').boundingBox();
+  expect(mapBox?.height || 0).toBeLessThan(480);
+  await assertNoHorizontalScroll(page);
+});
+
+test('mobile drawer and settings page remain within the viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enableDemoMode(page);
+  await page.goto('/');
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('button', { name: 'Caddy Analytics', exact: true }).click();
+  await expect(page.getByText('Caddy Reverse Proxy & mTLS Telemetry')).toBeVisible();
+  await assertNoHorizontalScroll(page);
+
+  await page.getByTestId('mobile-bottom-nav').getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByTestId('page-title')).toHaveText('Settings');
+  await assertNoHorizontalScroll(page);
+});
+
+test('tablet and desktop retain the approved wide layout', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await enableDemoMode(page);
+  await page.goto('/');
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
+  await expect(page.getByTestId('desktop-sidebar')).toBeVisible();
+  await expect(page.getByTestId('mobile-bottom-nav')).toBeHidden();
+  await assertNoHorizontalScroll(page);
+
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.reload();
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
+  await expect(page.getByTestId('desktop-sidebar')).toBeVisible();
+  await assertNoHorizontalScroll(page);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.reload();
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
+  const columns = await page
+    .getByTestId('kpi-grid')
+    .evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length);
+  expect(columns).toBe(4);
+  const mainPadding = await page.locator('main').evaluate((element) => getComputedStyle(element).paddingLeft);
+  expect(mainPadding).toBe('24px');
+  const headerHeight = await page.locator('header > div').first().evaluate((element) => element.getBoundingClientRect().height);
+  expect(headerHeight).toBeCloseTo(64, 0);
+  await expect(page.getByTestId('mobile-bottom-nav')).toBeHidden();
+  await assertNoHorizontalScroll(page);
+});
+
+test('mobile screenshots for documentation', async ({ page }) => {
+  test.skip(!process.env.SCREENSHOTS, 'set SCREENSHOTS=1 to regenerate screenshots');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enableDemoMode(page);
+  await page.goto('/');
+  await expect(page.getByText('Observed HTTP Requests')).toBeVisible();
+  await page.screenshot({ path: 'docs/screenshots/mobile-overview.png', fullPage: true });
+  await page.getByTestId('mobile-bottom-nav').getByRole('button', { name: 'Events', exact: true }).click();
+  await expect(page.getByText('Live Security Event Feed')).toBeVisible();
+  await page.screenshot({ path: 'docs/screenshots/mobile-events.png', fullPage: true });
+  await page.getByTestId('mobile-bottom-nav').getByRole('button', { name: 'Servers', exact: true }).click();
+  await expect(page.getByText(/Monitored VPS Infrastructure/)).toBeVisible();
+  await page.screenshot({ path: 'docs/screenshots/mobile-servers.png', fullPage: true });
 });

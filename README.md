@@ -27,6 +27,12 @@ The following screenshots show demonstration data, not live incidents.
 | --- | --- |
 | ![Live map](docs/screenshots/threat-map.png) | ![VPS servers](docs/screenshots/servers.png) |
 
+Mobile views at 390 px:
+
+| Mobile overview | Mobile events | Mobile servers |
+| --- | --- | --- |
+| ![Mobile overview](docs/screenshots/mobile-overview.png) | ![Mobile events](docs/screenshots/mobile-events.png) | ![Mobile servers](docs/screenshots/mobile-servers.png) |
+
 ## Why xLab Threat Monitor?
 
 - **See your infrastructure in one place.** Follow observed security events across multiple VPS servers without switching between log files.
@@ -48,6 +54,7 @@ The following screenshots show demonstration data, not live incidents.
 - ⚡ **Real-time updates** — Authenticated WebSocket streaming with origin validation, bounded queues and reconnect resync.
 - 💾 **Local storage** — SQLite WAL, batched writes, retention, storage monitoring and backup/restore tools.
 - 📱 **Installable PWA** — Responsive dark dashboard, privacy mode and explicit demonstration mode. Demo events never enter the backend.
+- 📲 **Compact mobile dashboard** — Two-column KPI cards, VPS/collector summary, condensed map, event cards, expandable server diagnostics and safe-area-aware navigation, with the approved desktop layout preserved.
 
 See [metric definitions](docs/METRICS.md) for how events are counted.
 

@@ -93,9 +93,9 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="max-w-6xl space-y-5">
+    <div className="max-w-6xl space-y-3 md:space-y-5">
       {/* Brand Summary Header */}
-      <div className="soc-panel rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="soc-panel rounded-xl p-3.5 md:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <BrandLogo size={42} />
           <div>
@@ -118,7 +118,7 @@ export default function SettingsPage() {
       </div>
 
       {localAuth && (
-        <section className="soc-panel rounded-xl p-5 space-y-4">
+        <section className="soc-panel rounded-xl p-3.5 md:p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -188,7 +188,7 @@ export default function SettingsPage() {
       )}
 
       {/* Backend API & Demonstration Mode */}
-      <section className="soc-panel rounded-xl p-5 space-y-4">
+      <section className="soc-panel rounded-xl p-3.5 md:p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -249,7 +249,7 @@ export default function SettingsPage() {
       </section>
 
       {/* Dashboard Telemetry, Map & Retention */}
-      <section className="soc-panel rounded-xl p-5 space-y-4">
+      <section className="soc-panel rounded-xl p-3.5 md:p-5 space-y-4">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-2 border-b border-slate-200 dark:border-slate-800">
           Dashboard, Map & Retention Preferences
         </h3>
@@ -320,8 +320,8 @@ export default function SettingsPage() {
       </section>
 
       {/* GeoIP, Reputation Providers & Appearance / Privacy */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section className="soc-panel rounded-xl p-5 space-y-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4">
+        <section className="soc-panel rounded-xl p-3.5 md:p-5 space-y-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-2 border-b border-slate-200 dark:border-slate-800">
             GeoIP & Reputation Providers
           </h3>
@@ -362,7 +362,7 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        <section className="soc-panel rounded-xl p-5 space-y-4">
+        <section className="soc-panel rounded-xl p-3.5 md:p-5 space-y-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-2 border-b border-slate-200 dark:border-slate-800">
             Appearance & Privacy Mode
           </h3>
@@ -409,7 +409,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Storage, retention and GeoIP status */}
-      <section className="soc-panel rounded-xl p-5 space-y-3">
+      <section className="soc-panel rounded-xl p-3.5 md:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Storage, Retention & GeoIP Status
@@ -442,8 +442,8 @@ export default function SettingsPage() {
       </section>
 
       {/* Notification Preferences & PWA Installation */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section className="soc-panel rounded-xl p-5 space-y-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4">
+        <section className="soc-panel rounded-xl p-3.5 md:p-5 space-y-3">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-2 border-b border-slate-200 dark:border-slate-800">
             Alert & Notification Preferences
           </h3>
@@ -474,7 +474,7 @@ export default function SettingsPage() {
           ))}
         </section>
 
-        <section className="soc-panel rounded-xl p-5 space-y-3 flex flex-col justify-between">
+        <section className="soc-panel rounded-xl p-3.5 md:p-5 space-y-3 flex flex-col justify-between">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-2 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
               <Smartphone className="w-4 h-4 text-cyan-500" />

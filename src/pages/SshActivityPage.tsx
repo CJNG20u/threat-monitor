@@ -51,9 +51,9 @@ export default function SshActivityPage() {
   const s = data.summary;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 md:space-y-5">
       <div>
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+        <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
           SSH Authentication & Fail2Ban Activity
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -63,37 +63,37 @@ export default function SshActivityPage() {
 
       {/* Distinct KPI Cards: Failed vs Successful clearly separated */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="soc-panel rounded-xl p-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">Failed Login Attempts</div>
-          <div className="mt-1.5 font-mono tabular-nums text-2xl font-semibold text-red-500 dark:text-red-400">
+          <div className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-red-500 dark:text-red-400">
             {formatCompactNumber(s.failedLogins)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">Rejected by sshd / PAM</div>
         </div>
-        <div className="soc-panel rounded-xl p-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">Successful Logins</div>
-          <div className="mt-1.5 font-mono tabular-nums text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
+          <div className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
             {formatCompactNumber(s.successfulLogins)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">Verified ED25519 publickey</div>
         </div>
-        <div className="soc-panel rounded-xl p-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">Unique Source IPs</div>
-          <div className="mt-1.5 font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-100">
+          <div className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-slate-900 dark:text-slate-100">
             {formatCompactNumber(s.uniqueSourceIps)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">Observed on TCP/22</div>
         </div>
-        <div className="soc-panel rounded-xl p-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <div className="text-xs text-slate-500 dark:text-slate-400">Possible Brute-Force IPs</div>
-          <div className="mt-1.5 font-mono tabular-nums text-2xl font-semibold text-amber-600 dark:text-amber-400">
+          <div className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-amber-600 dark:text-amber-400">
             {formatCompactNumber(s.suspectedBruteForceIps)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">&gt;20 rapid auth failures</div>
         </div>
-        <div className="soc-panel rounded-xl p-4 col-span-2 lg:col-span-1">
+        <div className="soc-panel rounded-xl p-3 md:p-4 col-span-2 lg:col-span-1">
           <div className="text-xs text-slate-500 dark:text-slate-400">Fail2Ban Banned IPs</div>
-          <div className="mt-1.5 font-mono tabular-nums text-2xl font-semibold text-cyan-600 dark:text-cyan-400">
+          <div className="mt-1.5 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-cyan-600 dark:text-cyan-400">
             {formatCompactNumber(s.fail2banBannedIps)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">Active jail rules</div>
@@ -101,15 +101,15 @@ export default function SshActivityPage() {
       </div>
 
       {/* SSH Activity Timeline + Auth Methods + Top Usernames */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="soc-panel rounded-xl p-4 xl:col-span-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 md:gap-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-6">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
             SSH Activity Timeline
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
             Failed authentication volume vs verified sessions
           </p>
-          <div className="h-60 w-full">
+          <div className="h-52 md:h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.timeline} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
@@ -123,7 +123,7 @@ export default function SshActivityPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4 xl:col-span-3">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-3">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Most Attempted Usernames
           </h3>
@@ -144,11 +144,11 @@ export default function SshActivityPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4 xl:col-span-3">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-3">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Authentication Methods
           </h3>
-          <div className="h-44 w-full">
+          <div className="h-40 md:h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.authMethods} layout="vertical" margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
                 <XAxis type="number" hide />
@@ -181,8 +181,8 @@ export default function SshActivityPage() {
       </div>
 
       {/* Brute-Force Detection & Active Fail2Ban Banned IPs */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="soc-panel rounded-xl p-4 xl:col-span-7">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 md:gap-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-7">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Possible Brute-Force Activity
           </h3>
@@ -224,7 +224,7 @@ export default function SshActivityPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4 xl:col-span-5">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-5">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Fail2Ban Active Banned IPs
           </h3>
@@ -264,7 +264,7 @@ export default function SshActivityPage() {
       </div>
 
       {/* Recent SSH Event Log */}
-      <div className="soc-panel rounded-xl p-4">
+      <div className="soc-panel rounded-xl p-3 md:p-4">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
           Recent SSH Authentication Events
         </h3>

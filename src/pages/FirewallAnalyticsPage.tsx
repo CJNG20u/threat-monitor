@@ -55,9 +55,9 @@ export default function FirewallAnalyticsPage() {
   const s = data.summary;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 md:space-y-5">
       <div>
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+        <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
           Linux Firewall Telemetry (UFW · nftables · iptables · netfilter)
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -66,7 +66,7 @@ export default function FirewallAnalyticsPage() {
       </div>
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
         {[
           { label: 'Total Blocked Events', val: formatCompactNumber(s.totalBlocked), accent: 'text-red-500 dark:text-red-400' },
           { label: 'TCP Drops', val: formatCompactNumber(s.tcpBlocked), sub: `${Math.round((s.tcpBlocked / (s.totalBlocked || 1)) * 100)}% of total` },
@@ -75,9 +75,9 @@ export default function FirewallAnalyticsPage() {
           { label: 'Suspected Port Scans', val: formatCompactNumber(s.suspectedPortScans), accent: 'text-amber-600 dark:text-amber-400' },
           { label: 'Peak Block Rate', val: `${s.peakEventsPerMin}/min`, accent: 'text-cyan-600 dark:text-cyan-400' },
         ].map((card) => (
-          <div key={card.label} className="soc-panel rounded-xl p-3.5">
-            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{card.label}</div>
-            <div className={`mt-1.5 font-mono tabular-nums text-xl font-semibold ${card.accent || 'text-slate-900 dark:text-slate-100'}`}>
+          <div key={card.label} className="soc-panel rounded-xl p-3 sm:p-3.5 min-h-[96px] sm:min-h-0">
+            <div className="text-[11px] sm:text-xs leading-tight text-slate-500 dark:text-slate-400 line-clamp-2 min-h-[2.2em] sm:min-h-0">{card.label}</div>
+            <div className={`mt-1.5 font-mono tabular-nums text-lg sm:text-xl font-semibold ${card.accent || 'text-slate-900 dark:text-slate-100'}`}>
               {card.val}
             </div>
             {card.sub && <div className="mt-1 font-mono tabular-nums text-[11px] text-slate-500">{card.sub}</div>}
@@ -86,8 +86,8 @@ export default function FirewallAnalyticsPage() {
       </div>
 
       {/* Blocked Traffic Over Time + Protocol Split */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="soc-panel rounded-xl p-4 xl:col-span-8">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 md:gap-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-8">
           <div className="mb-3">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Blocked Firewall Traffic Over Time
@@ -96,7 +96,7 @@ export default function FirewallAnalyticsPage() {
               TCP SYN drops, UDP drops, and port-scan probe waves
             </p>
           </div>
-          <div className="h-64 w-full">
+          <div className="h-56 md:h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data.blockedOverTime} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
@@ -111,12 +111,12 @@ export default function FirewallAnalyticsPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4 xl:col-span-4 flex flex-col">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-4 flex flex-col">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
             TCP vs UDP Blocked Traffic
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">Transport layer distribution</p>
-          <div className="h-44 w-full">
+          <div className="h-40 md:h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie data={data.protocolBreakdown} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={48} outerRadius={74} paddingAngle={3}>
@@ -143,12 +143,12 @@ export default function FirewallAnalyticsPage() {
       </div>
 
       {/* Targeted Ports + Top Source Countries + Top Source IPs */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="soc-panel rounded-xl p-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Most Targeted Destination Ports
           </h3>
-          <div className="h-60 w-full">
+          <div className="h-52 md:h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.topPorts} layout="vertical" margin={{ top: 0, right: 12, left: 4, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" horizontal={false} />
@@ -161,7 +161,7 @@ export default function FirewallAnalyticsPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Top Blocked Source Countries
           </h3>
@@ -184,7 +184,7 @@ export default function FirewallAnalyticsPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Most Frequent Blocked Source IPs
           </h3>
@@ -212,7 +212,7 @@ export default function FirewallAnalyticsPage() {
       </div>
 
       {/* Possible Port Scanning Activity */}
-      <div className="soc-panel rounded-xl p-4">
+      <div className="soc-panel rounded-xl p-3 md:p-4">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
           Possible Port Scanning Activity
         </h3>
@@ -268,7 +268,7 @@ export default function FirewallAnalyticsPage() {
       </div>
 
       {/* Firewall Event History */}
-      <div className="soc-panel rounded-xl p-4">
+      <div className="soc-panel rounded-xl p-3 md:p-4">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
           Recent Firewall Event History
         </h3>

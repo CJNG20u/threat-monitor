@@ -116,7 +116,7 @@ function hasRenderableGeo(event: SecurityEvent): boolean {
 
 export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
   countryStats,
-  heightClass = 'h-[520px] lg:h-[600px] xl:h-[640px]',
+  heightClass = 'h-[300px] sm:h-[380px] md:h-[520px] lg:h-[600px] xl:h-[640px]',
   expandedMode = false,
 }) => {
   const {
@@ -692,6 +692,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
   return (
     <div
       ref={wrapperRef}
+      data-testid="threat-map"
       className={`soc-panel rounded-xl overflow-hidden flex flex-col ${
         isFullscreen
           ? 'fixed inset-0 z-50 rounded-none h-screen w-screen bg-[#080F20]'
@@ -699,10 +700,10 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
       }`}
     >
       {/* Map Header & Interactive Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-slate-200 dark:border-slate-800/90 bg-white/95 dark:bg-[#090f1e]/95">
-        <div className="flex items-center gap-3 min-w-0">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+      <div className="flex flex-wrap items-center justify-between gap-2 md:gap-2.5 px-3 md:px-4 py-2 md:py-3 border-b border-slate-200 dark:border-slate-800/90 bg-white/95 dark:bg-[#090f1e]/95">
+        <div className="flex items-center gap-2 md:gap-3 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-[13px] sm:text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight">
               Real-Time Global Threat Map
             </h2>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
@@ -727,7 +728,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
             <button
               type="button"
               onClick={() => setShowBlocked((v) => !v)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 showBlocked
                   ? 'bg-[#FF355D]/18 text-[#FF355D]'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
@@ -738,7 +739,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
             <button
               type="button"
               onClick={() => setShowSuspicious((v) => !v)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 showSuspicious
                   ? 'bg-[#FFB020]/18 text-[#FFB020]'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
@@ -749,7 +750,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
             <button
               type="button"
               onClick={() => setShowAllowed((v) => !v)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 showAllowed
                   ? 'bg-[#10D9A0]/18 text-[#10D9A0]'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
@@ -762,7 +763,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
           <button
             type="button"
             onClick={() => setShowHeatmap((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-[10px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               showHeatmap
                 ? 'border-[#8B2345] bg-[#8B2345]/25 text-rose-200'
                 : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -776,7 +777,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
           <button
             type="button"
             onClick={cycleSpeed}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-[10px] sm:text-xs font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title="Cycle live arc animation speed"
           >
             <Gauge className="w-3.5 h-3.5 text-[#00D4FF]" />
@@ -786,7 +787,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
           <button
             type="button"
             onClick={() => setPaused((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-[10px] sm:text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             aria-label={paused ? 'Resume live map animations' : 'Pause live map animations'}
           >
             {paused ? <Play className="w-3.5 h-3.5 text-[#10D9A0]" /> : <Pause className="w-3.5 h-3.5 text-[#FFB020]" />}
@@ -958,7 +959,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
         )}
 
         {/* Zoom In / Zoom Out / Reset Position Controls */}
-        <div className="absolute top-3 left-3 z-10 flex flex-col gap-1 bg-[#080F20]/90 backdrop-blur-xs border border-[#36547D]/60 rounded-lg p-1 shadow-lg">
+        <div className="absolute top-2 left-2 md:top-3 md:left-3 z-10 flex flex-col gap-1 bg-[#080F20]/90 backdrop-blur-xs border border-[#36547D]/60 rounded-lg p-1 shadow-lg">
           <button
             type="button"
             onClick={handleZoomIn}
@@ -989,7 +990,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
         </div>
 
         {/* Map Legend & Geolocation Note */}
-        <div className="absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-x-4 gap-y-1.5 bg-[#080F20]/92 backdrop-blur-xs border border-[#36547D]/60 rounded-lg px-3 py-2 text-[11px] text-slate-200 shadow-lg">
+        <div className="absolute bottom-2 left-2 right-2 md:right-auto md:bottom-3 md:left-3 z-10 flex flex-wrap items-center gap-x-2.5 md:gap-x-4 gap-y-1 md:gap-y-1.5 bg-[#080F20]/92 backdrop-blur-xs border border-[#36547D]/60 rounded-lg px-2 md:px-3 py-1.5 md:py-2 text-[10px] md:text-[11px] text-slate-200 shadow-lg">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-0.5 rounded-full" style={{ backgroundColor: MAP_COLORS.blocked }} />
             Blocked
@@ -1019,7 +1020,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
 
         {/* Country / Source Marker Inspection Popover */}
         {inspected && (
-          <div className="absolute top-3 right-3 z-20 w-[300px] sm:w-[336px] rounded-xl bg-[#091225]/96 backdrop-blur-md border border-[#36547D]/85 p-4 text-slate-100 shadow-2xl">
+          <div className="absolute top-2 right-2 md:top-3 md:right-3 z-20 w-[calc(100%-1rem)] max-w-[336px] rounded-xl bg-[#091225]/96 backdrop-blur-md border border-[#36547D]/85 p-4 text-slate-100 shadow-2xl">
             <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-800">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">

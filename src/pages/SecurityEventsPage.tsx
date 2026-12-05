@@ -139,10 +139,10 @@ export default function SecurityEventsPage() {
   const p = settings.privacyMode;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 md:space-y-4">
       {/* Controls & Filters Panel */}
-      <div className="soc-panel rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="soc-panel rounded-xl p-3 md:p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 md:gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Live Security Event Feed
@@ -151,17 +151,17 @@ export default function SecurityEventsPage() {
               Showing {filtered.length.toLocaleString()} matching events · Click any row for full inspection drawer
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setStreamPaused(!streamPaused)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               {streamPaused ? <Play className="w-3.5 h-3.5 text-emerald-500" /> : <Pause className="w-3.5 h-3.5 text-amber-500" />}
-              <span>{streamPaused ? 'Resume Stream' : 'Pause Stream'}</span>
+              <span className="hidden sm:inline">{streamPaused ? 'Resume Stream' : 'Pause Stream'}</span>
             </button>
 
-            <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs">
+            <div className="hidden sm:flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs">
               <button
                 type="button"
                 onClick={() => setViewMode('virtual')}
@@ -206,8 +206,8 @@ export default function SecurityEventsPage() {
         </div>
 
         {/* Search & Multi-Facet Filter Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 pt-1">
-          <div className="relative lg:col-span-4">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-12 gap-2 md:gap-2.5 pt-1">
+          <div className="relative col-span-2 lg:col-span-4">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
@@ -228,7 +228,7 @@ export default function SecurityEventsPage() {
               setPage(1);
             }}
             aria-label="Filter by event source"
-            className="h-9 lg:col-span-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2.5 text-xs text-slate-800 dark:text-slate-200"
+            className="h-10 md:h-9 min-w-0 lg:col-span-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2.5 text-xs text-slate-800 dark:text-slate-200"
           >
             <option value="all">All Sources</option>
             {SOURCES.map((src) => (
@@ -245,7 +245,7 @@ export default function SecurityEventsPage() {
               setPage(1);
             }}
             aria-label="Filter by classification"
-            className="h-9 lg:col-span-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2.5 text-xs text-slate-800 dark:text-slate-200"
+            className="h-10 md:h-9 min-w-0 lg:col-span-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1527] px-2.5 text-xs text-slate-800 dark:text-slate-200"
           >
             <option value="all">All Classifications</option>
             {CLASSIFICATIONS.map((cls) => (
@@ -255,7 +255,7 @@ export default function SecurityEventsPage() {
             ))}
           </select>
 
-          <div className="lg:col-span-3 flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="col-span-2 lg:col-span-3 flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-xs">
             {(['all', 'blocked', 'suspicious', 'allowed'] as const).map((act) => (
               <button
                 key={act}
@@ -277,8 +277,81 @@ export default function SecurityEventsPage() {
         </div>
       </div>
 
-      {/* Virtualized / Paginated High-Density Event Table */}
-      <div className="soc-panel rounded-xl overflow-hidden">
+      {/* Mobile event cards preserve the desktop table below md */}
+      <div data-testid="mobile-event-cards" className="md:hidden soc-panel rounded-xl overflow-hidden">
+        {filtered.length === 0 ? (
+          <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            No security events match your current filters.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/65">
+            {filtered
+              .slice((safePage - 1) * pageSize, safePage * pageSize)
+              .map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => setSelectedEvent(ev)}
+                  className="w-full min-h-[96px] text-left px-3 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/45 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className={`font-semibold uppercase tracking-wide ${actionColorClass(ev.action)}`}>
+                      {actionLabel(ev.action)} · {ev.source}
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-500 shrink-0">
+                      {formatTimestamp(ev.timestamp, settings.timezone)}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-xs font-medium text-slate-900 dark:text-slate-100 line-clamp-2">
+                    {ev.classification}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300 truncate">
+                      {countryCodeToFlag(ev.geo.countryCode)} {maskIp(ev.sourceIp, p)}
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-500 shrink-0">
+                      {ev.destinationPort}/{ev.protocol}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                    <span className="truncate">
+                      {maskLocation(ev.geo.city, ev.geo.countryName, p)}
+                    </span>
+                    <span className="truncate max-w-[45%] text-right">{ev.vpsName}</span>
+                  </div>
+                </button>
+              ))}
+          </div>
+        )}
+        {filtered.length > 0 && (
+          <div className="px-3 py-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span className="tabular-nums">
+              {safePage}/{totalPages} · {filtered.length} events
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((pNum) => Math.max(1, pNum - 1))}
+                className="min-h-9 px-3 rounded-md border border-slate-200 dark:border-slate-800 disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((pNum) => Math.min(totalPages, pNum + 1))}
+                className="min-h-9 px-3 rounded-md border border-slate-200 dark:border-slate-800 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Virtualized / Paginated High-Density Event Table (desktop/tablet) */}
+      <div data-testid="desktop-event-table" className="hidden md:block soc-panel rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <div className="min-w-[960px]">
             {/* Sticky Table Header */}
@@ -429,7 +502,7 @@ export default function SecurityEventsPage() {
 
         {/* Pagination Footer when in Paged Mode */}
         {viewMode === 'paged' && filtered.length > 0 && (
-          <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
+          <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 hidden md:flex items-center justify-between text-xs text-slate-500">
             <span className="tabular-nums">
               Page {safePage} of {totalPages} ({filtered.length} events)
             </span>

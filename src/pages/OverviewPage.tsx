@@ -67,24 +67,24 @@ const StatCard: React.FC<{
   const isUp = metric.changePercent >= 0;
 
   return (
-    <div className="soc-panel rounded-xl p-4 flex flex-col justify-between gap-2.5 hover:border-slate-300 dark:hover:border-slate-700/90 transition-colors">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+    <div className="soc-panel rounded-xl p-3 sm:p-4 min-h-[112px] sm:min-h-0 flex flex-col justify-between gap-1.5 sm:gap-2.5 hover:border-slate-300 dark:hover:border-slate-700/90 transition-colors">
+      <div className="flex items-start justify-between gap-1.5">
+        <span className="text-[10px] sm:text-xs leading-tight font-medium text-slate-500 dark:text-slate-400 line-clamp-2 min-h-[2.2em] sm:min-h-0">
           {metric.label}
         </span>
-        <Icon className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+        <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 mt-0.5 text-slate-400 dark:text-slate-500 shrink-0" />
       </div>
 
-      <div className="flex items-end justify-between gap-3">
+      <div className="flex items-end justify-between gap-1.5 sm:gap-3">
         <div className="min-w-0">
-          <div className="font-mono tabular-nums text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 leading-none">
+          <div className="font-mono tabular-nums text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 leading-none">
             {unavailable ? (
-              <span className="text-sm font-normal text-amber-600 dark:text-amber-400">No telemetry</span>
+              <span className="text-[11px] sm:text-sm font-normal text-amber-600 dark:text-amber-400">No telemetry</span>
             ) : (
               <>
                 {formatCompactNumber(metric.value)}
                 {metric.unit && (
-                  <span className="text-sm font-normal text-slate-500 dark:text-slate-400 ml-1">
+                  <span className="text-[11px] sm:text-sm font-normal text-slate-500 dark:text-slate-400 ml-1">
                     {metric.unit}
                   </span>
                 )}
@@ -92,7 +92,7 @@ const StatCard: React.FC<{
             )}
           </div>
           <div
-            className={`mt-2 inline-flex items-center gap-0.5 text-xs font-mono tabular-nums font-medium ${
+            className={`mt-1.5 sm:mt-2 inline-flex items-center gap-0.5 text-[10px] sm:text-xs font-mono tabular-nums font-medium ${
               unavailable
                 ? 'text-amber-600 dark:text-amber-400'
                 : metric.id === 'onlineVpsServers'
@@ -124,7 +124,7 @@ const StatCard: React.FC<{
           </div>
         </div>
 
-        <div className="w-20 h-11 shrink-0">
+        <div className="w-12 h-6 sm:w-20 sm:h-11 shrink-0">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={sparkData} margin={{ top: 2, right: 0, left: 0, bottom: 2 }}>
               <Area
@@ -153,6 +153,7 @@ export default function OverviewPage() {
     setCurrentPage,
     setSelectedEvent,
     investigateIp,
+    servers,
   } = useApp();
 
   const [data, setData] = useState<OverviewData | null>(null);
@@ -228,11 +229,74 @@ export default function OverviewPage() {
   const statKeys = (
     Object.keys(data.stats) as Array<keyof OverviewData['stats']>
   ).filter((key) => key !== 'rejectedMtlsConnections');
+  const visibleServers = selectedServerId === 'all'
+    ? servers
+    : servers.filter((srv) => srv.id === selectedServerId);
+  const onlineServers = visibleServers.filter((srv) => srv.status === 'online').length;
+  const totalServers = visibleServers.length || data.stats.onlineVpsServers.value;
+  let configuredCollectors = 0;
+  let activeCollectors = 0;
+  visibleServers.forEach((srv) => {
+    Object.values(srv.agentHealth?.collectors || {}).forEach((collector) => {
+      if (collector.configured) {
+        configuredCollectors += 1;
+        if (collector.active) activeCollectors += 1;
+      }
+    });
+  });
+  const collectorHealthy = configuredCollectors === 0 || activeCollectors === configuredCollectors;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 md:space-y-5">
+      {/* Compact mobile security summary */}
+      <section
+        data-testid="security-summary"
+        aria-label="Mobile security summary"
+        className="md:hidden soc-panel rounded-xl p-3 space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${onlineServers === totalServers && totalServers > 0 ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+              VPS {onlineServers}/{totalServers} online
+            </span>
+          </div>
+          <span className={`text-[10px] font-mono tabular-nums shrink-0 ${collectorHealthy ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+            {configuredCollectors > 0
+              ? `${activeCollectors}/${configuredCollectors} collectors`
+              : collectorHealthy ? 'Collectors nominal' : 'Collector issues'}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5 text-[10px]">
+          {([
+            ['Caddy', (data.telemetry?.Caddy || 0) > 0],
+            ['Firewall', (data.telemetry?.['Linux firewall'] || 0) > 0],
+            ['SSH', (data.telemetry?.SSH || 0) > 0],
+            ['Fail2Ban', (data.telemetry?.Fail2Ban || 0) > 0],
+            ['mTLS success', mtlsSuccessAvailable],
+            ['Missing cert', mtlsMissingAvailable],
+          ] as const).map(([label, healthy]) => (
+            <span
+              key={label}
+              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 ${
+                healthy
+                  ? 'border-emerald-500/20 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300'
+                  : 'border-amber-500/20 bg-amber-500/8 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${healthy ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+              {label}
+            </span>
+          ))}
+        </div>
+      </section>
+
       {/* Enterprise KPI statistic cards */}
-      <section aria-label="Key security statistics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+      <section
+        data-testid="kpi-grid"
+        aria-label="Key security statistics"
+        className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5"
+      >
         {statKeys.map((key) => (
           <StatCard
             key={key}
@@ -290,10 +354,10 @@ export default function OverviewPage() {
       </section>
 
       {/* Primary Time-Series Analytics Row: Requests Over Time & Blocked vs Allowed */}
-      <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+      <section className="grid grid-cols-1 xl:grid-cols-3 gap-3 md:gap-4">
         <div className="soc-panel rounded-xl p-4 xl:col-span-2">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Traffic Volume & Blocked vs Allowed Events
               </h2>
@@ -301,7 +365,7 @@ export default function OverviewPage() {
                 Aggregated Caddy, firewall, mTLS, and SSH connection trends
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 shrink-0">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2 rounded-xs bg-emerald-500" />
                 Allowed
@@ -316,7 +380,7 @@ export default function OverviewPage() {
               </span>
             </div>
           </div>
-          <div className="h-64 w-full">
+          <div className="h-56 md:h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={data.trafficSeries} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
                 <defs>
@@ -359,7 +423,7 @@ export default function OverviewPage() {
               Distribution of blocked and suspicious telemetry
             </p>
           </div>
-          <div className="h-44 w-full">
+          <div className="h-40 md:h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -405,7 +469,7 @@ export default function OverviewPage() {
       </section>
 
       {/* Secondary Analytics Grid: Top Countries, Top Ports, Auth Failures */}
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-4">
         {/* Top Source Countries with Flags & Horizontal Bars */}
         <div className="soc-panel rounded-xl p-4">
           <div className="flex items-center justify-between mb-3">
@@ -459,7 +523,7 @@ export default function OverviewPage() {
               Destination TCP/UDP ports across protected hosts
             </p>
           </div>
-          <div className="h-64 w-full">
+          <div className="h-56 md:h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={data.topPorts.slice(0, 7)}
@@ -502,7 +566,7 @@ export default function OverviewPage() {
               SSH failures, missing client certificates, and HTTP 401/403
             </p>
           </div>
-          <div className="h-64 w-full">
+          <div className="h-56 md:h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.authFailureTrend} margin={{ top: 4, right: 6, left: -18, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
@@ -527,7 +591,7 @@ export default function OverviewPage() {
       </section>
 
       {/* Third Analytics Row: HTTP Status, Most Targeted VPS, Most Targeted Domains, Top ISPs/ASNs */}
-      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4">
         {/* HTTP Response Codes */}
         <div className="soc-panel rounded-xl p-4">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
@@ -652,7 +716,32 @@ export default function OverviewPage() {
               IP Lookup
             </button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/70">
+            {data.topSourceIps.slice(0, 7).map((item) => (
+              <button
+                key={item.ip}
+                type="button"
+                onClick={() => investigateIp(item.ip)}
+                className="w-full min-h-[54px] flex items-center justify-between gap-2 py-2 text-left text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono tabular-nums font-medium text-cyan-700 dark:text-cyan-400 truncate">
+                    {maskIp(item.ip, p)}
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {countryCodeToFlag(item.countryCode)} {item.asn} · {item.isp}
+                  </div>
+                </div>
+                <div className="text-right shrink-0 font-mono tabular-nums">
+                  <div className="text-slate-900 dark:text-slate-100">{formatCompactNumber(item.events)}</div>
+                  <div className="text-[10px] text-red-500 dark:text-red-400">
+                    {formatCompactNumber(item.blocked)} blocked
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
@@ -707,7 +796,35 @@ export default function OverviewPage() {
               Open Full Feed
             </button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/70">
+            {recentFeed.slice(0, 5).map((ev) => (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => setSelectedEvent(ev)}
+                className="w-full min-h-[62px] text-left py-2"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className={`font-semibold uppercase tracking-wide ${actionColorClass(ev.action)}`}>
+                    {actionLabel(ev.action)} · {ev.source}
+                  </span>
+                  <span className="font-mono tabular-nums text-slate-500 shrink-0">
+                    {formatTimestamp(ev.timestamp, settings.timezone)}
+                  </span>
+                </div>
+                <div className="mt-1 text-xs text-slate-800 dark:text-slate-200 line-clamp-1">
+                  {ev.classification}
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                  <span className="font-mono tabular-nums truncate">
+                    {countryCodeToFlag(ev.geo.countryCode)} {maskIp(ev.sourceIp, p)}
+                  </span>
+                  <span className="truncate max-w-[45%] text-right">{ev.vpsName}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">

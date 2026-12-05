@@ -78,26 +78,26 @@ export default function CaddyAnalyticsPage() {
   const s = data.summary;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 md:space-y-5">
       {/* Header & Individual Domain Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 md:gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
             Caddy Reverse Proxy & mTLS Telemetry
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Structured Caddy JSON access log analytics, mTLS handshake enforcement, and latency percentiles
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <label htmlFor="caddy-domain-select" className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+          <label htmlFor="caddy-domain-select" className="text-xs text-slate-500 dark:text-slate-400 shrink-0">
             Domain:
           </label>
           <select
             id="caddy-domain-select"
             value={domainFilter}
             onChange={(e) => setDomainFilter(e.target.value)}
-            className="h-9 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1527] px-3 text-xs font-mono text-slate-800 dark:text-slate-200 cursor-pointer"
+            className="h-10 sm:h-9 min-w-0 w-full sm:w-auto sm:max-w-[320px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1527] px-3 text-xs font-mono text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             <option value="all">All Protected Domains ({data.domains.length})</option>
             {data.domains.map((dom) => (
@@ -110,7 +110,7 @@ export default function CaddyAnalyticsPage() {
       </div>
 
       {/* Summary KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
         {[
           { label: 'Total HTTP Requests', val: formatCompactNumber(s.totalRequests), sub: `${s.requestsPerSecond} req/s` },
           { label: 'Allowed / Denied', val: formatCompactNumber(s.allowedRequests), sub: `${formatCompactNumber(s.deniedRequests)} denied`, accent: 'text-emerald-600 dark:text-emerald-400' },
@@ -141,9 +141,9 @@ export default function CaddyAnalyticsPage() {
           },
           { label: 'Response Time', val: `${s.avgResponseTimeMs} ms`, sub: `p95: ${s.p95ResponseTimeMs} ms`, accent: 'text-cyan-600 dark:text-cyan-400' },
         ].map((card) => (
-          <div key={card.label} className="soc-panel rounded-xl p-3.5">
-            <div className="text-xs text-slate-500 dark:text-slate-400">{card.label}</div>
-            <div className={`mt-1.5 font-mono tabular-nums text-xl font-semibold ${card.accent || 'text-slate-900 dark:text-slate-100'}`}>
+          <div key={card.label} className="soc-panel rounded-xl p-3 sm:p-3.5 min-h-[96px] sm:min-h-0">
+            <div className="text-[11px] sm:text-xs leading-tight text-slate-500 dark:text-slate-400 line-clamp-2 min-h-[2.2em] sm:min-h-0">{card.label}</div>
+            <div className={`mt-1.5 font-mono tabular-nums text-lg sm:text-xl font-semibold ${card.accent || 'text-slate-900 dark:text-slate-100'}`}>
               {card.val}
             </div>
             <div className="mt-1 font-mono tabular-nums text-[11px] text-slate-500">{card.sub}</div>
@@ -153,7 +153,7 @@ export default function CaddyAnalyticsPage() {
 
       {/* mTLS event categories and explicit availability state */}
       <div className="soc-panel rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             mTLS Event Categories
           </h3>
@@ -196,12 +196,12 @@ export default function CaddyAnalyticsPage() {
       </div>
 
       {/* Charts: Status Codes, HTTP Methods, Response Latency Percentiles */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="soc-panel rounded-xl p-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             HTTP Status Codes
           </h3>
-          <div className="h-56 w-full">
+          <div className="h-48 md:h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.statusCodes} layout="vertical" margin={{ top: 0, right: 12, left: 10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" horizontal={false} />
@@ -218,11 +218,11 @@ export default function CaddyAnalyticsPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             HTTP Methods
           </h3>
-          <div className="h-56 w-full">
+          <div className="h-48 md:h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.httpMethods} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
@@ -239,11 +239,11 @@ export default function CaddyAnalyticsPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Response Time Analytics (ms)
           </h3>
-          <div className="h-56 w-full">
+          <div className="h-48 md:h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.responseTimeSeries} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
@@ -260,8 +260,8 @@ export default function CaddyAnalyticsPage() {
       </div>
 
       {/* Top Domains, Top Paths, and Source Countries */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="soc-panel rounded-xl p-4 xl:col-span-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 md:gap-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-5">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Most Requested Domains
           </h3>
@@ -293,7 +293,7 @@ export default function CaddyAnalyticsPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4 xl:col-span-4">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-4">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Most Requested URL Paths
           </h3>
@@ -317,7 +317,7 @@ export default function CaddyAnalyticsPage() {
           </div>
         </div>
 
-        <div className="soc-panel rounded-xl p-4 xl:col-span-3">
+        <div className="soc-panel rounded-xl p-3 md:p-4 xl:col-span-3">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
             Source Countries
           </h3>
@@ -338,7 +338,7 @@ export default function CaddyAnalyticsPage() {
       </div>
 
       {/* Suspicious Request Patterns */}
-      <div className="soc-panel rounded-xl p-4">
+      <div className="soc-panel rounded-xl p-3 md:p-4">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
           Suspicious Request Patterns
         </h3>
@@ -373,7 +373,7 @@ export default function CaddyAnalyticsPage() {
       </div>
 
       {/* Recent Caddy & mTLS Request History */}
-      <div className="soc-panel rounded-xl p-4">
+      <div className="soc-panel rounded-xl p-3 md:p-4">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
           Recent Caddy & mTLS Request History
         </h3>
