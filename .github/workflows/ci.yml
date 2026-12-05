@@ -58,6 +58,13 @@ jobs:
       - run: pip install -r agent/requirements-dev.txt
       - run: python -m pytest
         working-directory: agent
+      - name: Validate installer and maintenance scripts
+        run: |
+          bash -n agent/install.sh
+          bash -n scripts/backup.sh
+          bash -n scripts/restore.sh
+          bash -n scripts/update-geoip.sh
+          python scripts/benchmark.py --events 2000 --batch 200 >/dev/null
 
   docker:
     name: Single-container Compose build and health
