@@ -90,8 +90,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     }
   };
 
+  const receiving = connectionState === 'connected' || connectionState === 'polling';
   const connectionColor =
-    connectionState === 'connected'
+    receiving
       ? 'text-emerald-500'
       : connectionState === 'demo'
       ? 'text-cyan-400'
@@ -102,6 +103,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const connectionLabel =
     connectionState === 'connected'
       ? 'Live Backend'
+      : connectionState === 'polling'
+      ? 'Every 10 seconds'
       : connectionState === 'demo'
       ? 'Demo Mode'
       : connectionState === 'connecting'
@@ -110,6 +113,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const mobileConnectionLabel =
     connectionState === 'connected'
       ? 'Live'
+      : connectionState === 'polling'
+      ? 'Every 10s'
       : connectionState === 'demo'
       ? 'Demo'
       : connectionState === 'connecting'
@@ -188,7 +193,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   <span className={`font-medium flex items-center gap-1.5 ${connectionColor}`}>
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        connectionState === 'connected'
+                        receiving
                           ? 'bg-emerald-500'
                           : connectionState === 'demo'
                           ? 'bg-cyan-400'
@@ -211,7 +216,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <div className="flex flex-col items-center gap-1.5" title={`${connectionLabel} · ${appVersion}`}>
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
-                  connectionState === 'connected'
+                  receiving
                     ? 'bg-emerald-500'
                     : connectionState === 'demo'
                     ? 'bg-cyan-400'
@@ -348,7 +353,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  connectionState === 'connected'
+                  receiving
                     ? 'bg-emerald-500'
                     : connectionState === 'demo'
                     ? 'bg-cyan-400'

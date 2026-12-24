@@ -499,4 +499,4 @@ export interface AppSettings {
   privacyMode: boolean;
 }
 
-export type ConnectionState = 'demo' | 'connected' | 'connecting' | 'disconnected' | 'error';
+export type ConnectionState = 'demo' | 'connected' | 'polling' | 'connecting' | 'disconnected' | 'error';

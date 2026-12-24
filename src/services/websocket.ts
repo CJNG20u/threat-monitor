@@ -3,6 +3,11 @@ import type { ConnectionState, SecurityEvent, VpsServer } from '../types/securit
 const MAX_BUFFERED_EVENTS = 500;
 const MAX_EVENTS_PER_MESSAGE = 200;
 const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+/** A blocked handshake can hang without ever failing, so give up and retry. */
+const CONNECT_TIMEOUT_MS = 10_000;
+/** The server sends a heartbeat every 25 s; longer silence means a dead connection. */
+const SILENCE_TIMEOUT_MS = 60_000;
+const POLL_INTERVAL_MS = 10_000;
 
 function isSecurityEvent(value: unknown): value is SecurityEvent {
   if (!value || typeof value !== 'object') return false;
@@ -36,6 +41,8 @@ export interface EventStreamOptions {
   onEventsBatch: (events: SecurityEvent[]) => void;
   onStatusChange: (state: ConnectionState, detail?: string) => void;
   onReconnect?: () => void;
+  /** Newest events over plain HTTP, used only while the live stream is down. */
+  pollEvents?: () => Promise<SecurityEvent[]>;
 }
 
 /**
@@ -51,6 +58,11 @@ export class EventStreamClient {
   private buffer: SecurityEvent[] = [];
   private dropped = 0;
   private attempt = 0;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private polling = false;
+  private polledIds = new Set<string>();
+  private newestSeen = Date.now();
   private disposed = false;
   private paused = false;
   private options: EventStreamOptions;
@@ -91,19 +103,75 @@ export class EventStreamClient {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
-    if (this.ws) {
-      this.ws.onopen = null;
-      this.ws.onmessage = null;
-      this.ws.onerror = null;
-      this.ws.onclose = null;
-      try {
-        this.ws.close(1000, 'Client cleanup');
-      } catch {
-        // Ignore close errors
-      }
-      this.ws = null;
-    }
+    this.stopPolling();
+    this.dropSocket();
     this.buffer = [];
+  }
+
+  private dropSocket(): void {
+    if (this.watchdog) clearTimeout(this.watchdog);
+    this.watchdog = null;
+    if (!this.ws) return;
+    this.ws.onopen = null;
+    this.ws.onmessage = null;
+    this.ws.onerror = null;
+    this.ws.onclose = null;
+    try {
+      this.ws.close(1000, 'Client cleanup');
+    } catch {
+      // Ignore close errors
+    }
+    this.ws = null;
+  }
+
+  /** Replaces the socket if nothing happens on it for `ms`. */
+  private expectActivity(ms: number): void {
+    if (this.watchdog) clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => {
+      this.dropSocket();
+      this.scheduleReconnect();
+    }, ms);
+  }
+
+  /** While polling delivers events, a retry in the background isn't worth showing. */
+  private report(state: ConnectionState, detail: string): void {
+    if (this.polling) return;
+    this.options.onStatusChange(state, detail);
+  }
+
+  private startPolling(): void {
+    if (this.pollTimer || !this.options.pollEvents) return;
+    this.pollTimer = setInterval(() => void this.poll(), POLL_INTERVAL_MS);
+    void this.poll();
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+    this.polling = false;
+    this.polledIds.clear();
+  }
+
+  private async poll(): Promise<void> {
+    if (this.paused || (typeof document !== 'undefined' && document.hidden)) return;
+    try {
+      const events = (await this.options.pollEvents?.()) ?? [];
+      if (this.disposed || !this.pollTimer) return;
+      this.enqueue(
+        events.filter(
+          (event) => new Date(event.timestamp).getTime() >= this.newestSeen && !this.polledIds.has(event.id)
+        )
+      );
+      this.polledIds = new Set(events.map((event) => event.id));
+      if (!this.polling) {
+        this.options.onStatusChange('polling', 'Live stream blocked · checking every 10 seconds');
+        this.polling = true;
+      }
+    } catch {
+      if (this.disposed || !this.pollTimer) return;
+      this.polling = false;
+      this.report('disconnected', 'Backend unreachable · retrying');
+    }
   }
 
   private enqueue(events: SecurityEvent[]): void {
@@ -154,16 +222,20 @@ export class EventStreamClient {
   private connectWebSocket(): void {
     if (this.disposed) return;
     const url = this.resolveWsUrl();
-    this.options.onStatusChange('connecting', `Connecting to ${url}`);
+    this.report('connecting', `Connecting to ${url}`);
 
     try {
       const socket = new WebSocket(url);
       this.ws = socket;
+      this.expectActivity(CONNECT_TIMEOUT_MS);
 
       socket.onopen = () => {
         if (this.disposed) return;
         const wasReconnect = this.attempt > 0;
         this.attempt = 0;
+        this.stopPolling();
+        this.newestSeen = Date.now();
+        this.expectActivity(SILENCE_TIMEOUT_MS);
         this.options.onStatusChange('connected', `Live stream: ${url}`);
         if (wasReconnect && this.options.onReconnect) {
           this.options.onReconnect();
@@ -171,6 +243,8 @@ export class EventStreamClient {
       };
 
       socket.onmessage = (msg) => {
+        this.expectActivity(SILENCE_TIMEOUT_MS);
+        this.newestSeen = Date.now();
         if (this.paused || this.disposed) return;
         if (typeof msg.data !== 'string' || msg.data.length > MAX_MESSAGE_BYTES) return;
         try {
@@ -188,16 +262,16 @@ export class EventStreamClient {
 
       socket.onerror = () => {
         if (this.disposed) return;
-        this.options.onStatusChange('error', 'Backend WebSocket unreachable');
+        this.report('error', 'Backend WebSocket unreachable');
       };
 
       socket.onclose = () => {
         if (this.disposed) return;
-        this.ws = null;
+        this.dropSocket();
         this.scheduleReconnect();
       };
     } catch {
-      this.options.onStatusChange('error', 'Failed to initialize WebSocket');
+      this.report('error', 'Failed to initialize WebSocket');
       this.scheduleReconnect();
     }
   }
@@ -209,7 +283,8 @@ export class EventStreamClient {
     const baseDelay = Math.min(30000, 1000 * Math.pow(2, Math.min(this.attempt, 5)));
     const jitter = Math.floor(Math.random() * 500);
     const delay = baseDelay + jitter;
-    this.options.onStatusChange(
+    this.startPolling();
+    this.report(
       'disconnected',
       `Backend disconnected · retry in ${Math.round(delay / 1000)}s`
     );

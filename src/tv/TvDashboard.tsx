@@ -377,6 +377,7 @@ export default function TvDashboard() {
   const stale = overview.failed || fleet.failed;
   const status =
     connectionState === 'connected' ? { label: 'Live', tone: 'tv-allowed' }
+    : connectionState === 'polling' ? { label: 'Updating every 10 seconds', tone: 'tv-allowed' }
     : connectionState === 'demo' ? { label: 'Demo data', tone: 'tv-info' }
     : { label: 'Reconnecting', tone: 'tv-suspicious' };
 

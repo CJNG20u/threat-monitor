@@ -7,6 +7,8 @@ versioning once a stable release is approved.
 
 ### Added
 
+- When the live stream is blocked or goes silent, the dashboard reconnects by
+  itself and checks for new events every 10 seconds until the stream is back.
 - TV dashboard for Android TV and other television browsers: one-screen layout,
   arrow-key and OK/Back remote control, and a low-power map. It is detected
   automatically and served by the same container; phones and computers are

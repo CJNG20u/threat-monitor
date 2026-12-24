@@ -120,4 +120,45 @@ describe('EventStreamClient', () => {
     expect(batches[0][0].geo.hasLocation).toBe(false);
     client.dispose();
   });
+
+  it('stops waiting for a stream that never opens and checks for events instead', async () => {
+    const delivered: string[] = [];
+    const states: string[] = [];
+    const old = { ...event(1), timestamp: new Date(Date.now() - 60_000).toISOString() };
+    let events = [old];
+    const client = new EventStreamClient({
+      demoMode: false,
+      wsBaseUrl: '',
+      getServers: () => [],
+      selectedServerId: 'all',
+      onEventsBatch: (batch) => delivered.push(...batch.map((item) => item.id)),
+      onStatusChange: (state) => states.push(state),
+      pollEvents: async () => events,
+    });
+    client.start();
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(FakeWebSocket.instances[0].closed).toBe(true);
+    expect(states.at(-1)).toBe('polling');
+
+    events = [event(2), old];
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(delivered).toEqual(['event-2']);
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
+    expect(states.at(-1)).toBe('polling');
+
+    FakeWebSocket.instances.at(-1)?.onopen?.();
+    expect(states.at(-1)).toBe('connected');
+    client.dispose();
+  });
+
+  it('replaces a stream that has gone silent', async () => {
+    const { client, socket } = buildClient(() => undefined);
+    await vi.advanceTimersByTimeAsync(50_000);
+    socket.emitMessage({ type: 'heartbeat', ts: 1 });
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(socket.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(socket.closed).toBe(true);
+    client.dispose();
+  });
 });

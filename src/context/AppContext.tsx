@@ -190,6 +190,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setConnectionState(state);
         if (detail) setConnectionDetail(detail);
       },
+      pollEvents: () => api.getLiveEvents('all'),
       onReconnect: () => {
         void refreshServers();
       },
