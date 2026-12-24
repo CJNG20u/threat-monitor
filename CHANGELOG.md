@@ -7,6 +7,10 @@ versioning once a stable release is approved.
 
 ### Added
 
+- TV dashboard for Android TV and other television browsers: one-screen layout,
+  arrow-key and OK/Back remote control, and a low-power map. It is detected
+  automatically and served by the same container; phones and computers are
+  unchanged. `?tv=1` forces it, `?tv=0` turns it off, `?tv=auto` detects again.
 - Compact, native-app-like mobile redesign: three-column command-center KPI
   cards, global filters in the navigation drawer, condensed map with expandable
   controls, mobile event cards, expandable server diagnostics, safe-area-aware

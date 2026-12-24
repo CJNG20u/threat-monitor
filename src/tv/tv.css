@@ -1,0 +1,130 @@
+/* TV dashboard. Everything is sized in rem, and 1rem follows the screen, so
+   720p, 1080p and 4K all show the same layout without scrolling. */
+html.tv-mode {
+  font-size: min(1.25vw, 2.2222vh);
+  overflow: hidden;
+  color-scheme: dark;
+}
+
+.tv {
+  --line: #1b2740;
+  --panel: #0b1222;
+  --text: #f1f5f9;
+  --soft: #a3b1c6;
+  --cyan: #22d3ee;
+  --red: #ff6b84;
+  --amber: #ffb93d;
+  --green: #2ee6b0;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0.9rem;
+  /* Many TVs cut off the outer edge of the picture. */
+  padding: 1.1rem 2rem;
+  background: #060913;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.tv button {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border-radius: 0.55rem;
+  cursor: pointer;
+}
+.tv button:focus,
+.tv button:focus-visible {
+  outline: 0.2rem solid var(--cyan);
+  outline-offset: 0;
+  background: #14304a;
+  color: #fff;
+}
+.tv-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.tv-cut {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-soft { color: var(--soft); }
+.tv-blocked { color: var(--red); }
+.tv-suspicious { color: var(--amber); }
+.tv-allowed { color: var(--green); }
+.tv-info { color: var(--cyan); }
+
+/* Header */
+.tv-top { display: flex; align-items: center; gap: 0.5rem; }
+.tv-top nav { display: flex; gap: 0.3rem; margin: 0 auto 0 1.2rem; }
+.tv-brand { display: flex; align-items: center; gap: 0.6rem; font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; }
+.tv-brand svg { width: 2.2rem; height: 2.2rem; }
+.tv-top button { padding: 0.5rem 0.85rem; font-weight: 600; white-space: nowrap; color: var(--soft); }
+.tv-top button[aria-current] { background: #12233a; color: #fff; }
+.tv-top .tv-pick { border: 1px solid var(--line); color: var(--text); }
+.tv-clock { min-width: 4.2rem; text-align: right; font-size: 1.35rem; font-weight: 600; }
+
+/* Panels */
+.tv-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 0.8rem; padding: 0.8rem 0.9rem; }
+.tv-panel > h2 { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.45rem; font-size: 1.05rem; font-weight: 700; }
+.tv-panel > h2 span { font-family: var(--font-body); font-size: 0.9rem; font-weight: 500; }
+.tv-empty { margin: auto; padding: 1rem; max-width: 24rem; text-align: center; color: var(--soft); }
+
+/* Overview */
+.tv-overview { display: grid; min-height: 0; gap: 0.9rem; grid-template-rows: auto minmax(0, 1fr); }
+.tv-kpis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: 0.8rem; background: var(--panel); }
+.tv-kpis > div { min-width: 0; padding: 0.7rem 1rem; }
+.tv-kpis > div + div { border-left: 1px solid var(--line); }
+.tv-kpis strong { display: block; font-size: 1.9rem; line-height: 1.15; font-weight: 600; }
+.tv-kpis small { font-size: 0.9rem; }
+.tv-split { display: grid; min-height: 0; gap: 0.9rem; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+.tv-stack { display: grid; min-height: 0; gap: 0.9rem; grid-template-rows: minmax(0, 1fr) 8.6rem; }
+.tv-mapbox { position: relative; min-height: 0; border: 1px solid var(--line); border-radius: 0.8rem; background: #080f20; overflow: hidden; }
+.tv-map, .tv-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tv-key { position: absolute; left: 0.9rem; bottom: 0.6rem; display: flex; gap: 1rem; font-size: 0.9rem; color: var(--soft); }
+.tv-key i { display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.35rem; border-radius: 50%; background: currentColor; }
+.tv-chart { flex: 1; min-height: 0; width: 100%; }
+
+/* Rows */
+.tv-rows { display: grid; min-height: 0; flex: 1; grid-auto-rows: minmax(0, 1fr); gap: 0.1rem; }
+.tv-row { display: grid; align-items: center; column-gap: 0.7rem; min-height: 0; min-width: 0; width: 100%; padding: 0 0.55rem; }
+.tv-feed .tv-row { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
+.tv-feed .tv-row > div:nth-child(2) > div:first-child { font-weight: 600; }
+.tv-row small { font-size: 0.88rem; }
+.tv-flag { font-size: 1.2rem; }
+.tv-bar { height: 0.35rem; margin-top: 0.3rem; border-radius: 1rem; background: #1a2742; overflow: hidden; }
+.tv-bar i { display: block; height: 100%; background: var(--cyan); }
+.tv-bar i.hot { background: var(--red); }
+.tv-bar i.warm { background: var(--amber); }
+
+/* Other views */
+.tv-cols { display: grid; min-height: 0; gap: 0.9rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tv-cols.two { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.tv-people .tv-row { grid-template-columns: 1.5rem minmax(0, 1fr) 4.2rem; }
+.tv-pairs .tv-row { grid-template-columns: minmax(0, 1fr) 4.2rem; }
+.tv-wide .tv-row { grid-template-columns: minmax(0, 1fr) 8.4rem; }
+.tv-people .tv-row > :last-child, .tv-pairs .tv-row > :last-child { text-align: right; }
+.tv-view { display: grid; min-height: 0; gap: 0.9rem; grid-template-rows: auto minmax(0, 1fr); }
+.tv-servers { display: grid; min-height: 0; gap: 0.9rem; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); max-height: 100%; }
+.tv-servers.few { grid-auto-rows: minmax(0, 17rem); }
+.tv-servers .tv-panel { justify-content: space-between; gap: 0.3rem; }
+.tv-meter { display: grid; grid-template-columns: 4rem 1fr 3.2rem; align-items: center; gap: 0.6rem; }
+.tv-meter .tv-bar { margin: 0; }
+.tv-meter .tv-num { text-align: right; }
+
+/* Footer */
+.tv-foot { display: flex; align-items: center; gap: 1.4rem; font-size: 0.9rem; color: var(--soft); }
+.tv-foot button { margin-left: auto; padding: 0.3rem 0.7rem; }
+
+/* Details */
+.tv-dialog { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(3, 6, 14, 0.82); }
+.tv-dialog section { width: 46rem; padding: 1.8rem 2rem; background: #0f1930; border: 1px solid #2b3c5e; border-radius: 1rem; }
+.tv-dialog h2 { font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+.tv-dialog dl { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.5rem 1rem; margin: 1.2rem 0 1.4rem; font-size: 1.1rem; }
+.tv-dialog dd { overflow-wrap: anywhere; }
+.tv-dialog button { padding: 0.6rem 1.3rem; background: #14304a; font-weight: 600; }

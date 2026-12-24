@@ -3,6 +3,7 @@ import AuthGate from './components/AuthGate';
 import { BrandLogo } from './components/BrandLogo';
 import { Layout } from './components/Layout';
 import { AppProvider, useApp } from './context/AppContext';
+import { isTvScreen } from './tv/detect';
 
 // Lazy-load all navigation pages for lightweight self-hosted performance
 const OverviewPage = lazy(() => import('./pages/OverviewPage'));
@@ -14,6 +15,10 @@ const SshActivityPage = lazy(() => import('./pages/SshActivityPage'));
 const IpIntelligencePage = lazy(() => import('./pages/IpIntelligencePage'));
 const VpsServersPage = lazy(() => import('./pages/VpsServersPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+
+// TVs load their own small dashboard; every other screen never downloads it.
+const TvDashboard = lazy(() => import('./tv/TvDashboard'));
+const tvScreen = isTvScreen();
 
 const PageLoadingFallback: React.FC = () => (
   <div className="flex flex-col items-center justify-center min-h-[55vh] gap-3 text-slate-500 dark:text-slate-400">
@@ -44,9 +49,15 @@ export default function App() {
   return (
     <AuthGate>
       <AppProvider>
-        <Layout>
-          <ActivePageRouter />
-        </Layout>
+        {tvScreen ? (
+          <Suspense fallback={<PageLoadingFallback />}>
+            <TvDashboard />
+          </Suspense>
+        ) : (
+          <Layout>
+            <ActivePageRouter />
+          </Layout>
+        )}
       </AppProvider>
     </AuthGate>
   );

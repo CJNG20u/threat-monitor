@@ -58,6 +58,21 @@ Mobile views at 390 px:
 
 See [metric definitions](docs/METRICS.md) for how events are counted.
 
+## TV dashboard
+
+Open the same address on a television and the app switches to a TV layout by
+itself. There is nothing extra to install or configure.
+
+- **Remote:** arrows move, OK opens details, Back closes them or returns to
+  Overview.
+- **Detection:** the TV browser's identity plus the absence of a touch screen.
+  Resolution alone is not used, because a 1080p monitor looks the same.
+- **A computer connected to a TV** looks like any other computer. Open
+  `/?tv=1` once on it; the choice is remembered. `/?tv=0` turns the TV layout
+  off and `/?tv=auto` goes back to detection.
+- **Full dashboard** at the bottom right opens the normal layout until the app
+  is closed.
+
 ## Documentation
 
 | Getting started | Operations and security |
