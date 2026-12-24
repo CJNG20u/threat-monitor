@@ -65,7 +65,7 @@ itself. There is nothing extra to install or configure.
 
 - **Remote:** arrows move, OK opens details, Back closes them or returns to
   Overview.
-- **Detection:** the TV browser's identity plus the absence of a touch screen.
+- **Detection:** the TV browser's identity or an Android device with no touch screen.
   Resolution alone is not used, because a 1080p monitor looks the same.
 - **A computer connected to a TV** looks like any other computer. Open
   `/?tv=1` once on it; the choice is remembered. `/?tv=0` turns the TV layout

@@ -10,7 +10,7 @@ test.describe('television', () => {
   test.use({
     viewport: { width: 1280, height: 720 },
     userAgent:
-      'Mozilla/5.0 (Linux; Android 14; onn. 4K Pro Streaming Device) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Linux; Android 14; onn. 4K Pro Streaming Device) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
   });
 
   test('is detected and works with only the arrow, OK and Back keys', async ({ page }) => {

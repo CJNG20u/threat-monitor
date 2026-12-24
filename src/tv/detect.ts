@@ -12,7 +12,7 @@ const CHOICE_KEY = 'xlab_tv_mode';
 const SKIP_KEY = 'xlab_tv_skip';
 
 const TV_AGENT =
-  /smart-?tv|android ?tv|google ?tv|\btv\b|hbbtv|web0s|tizen|netcast|viera|vidaa|bravia|crkey|chromecast|appletv|roku|\bonn\b|mibox|\baft[a-z0-9]+\b/i;
+  /xlabtv|smart-?tv|android ?tv|google ?tv|\btv\b|hbbtv|web0s|tizen|netcast|viera|vidaa|bravia|crkey|chromecast|appletv|roku|\bonn\b|mibox|\baft[a-z0-9]+\b/i;
 
 export interface ScreenInfo {
   userAgent: string;
@@ -22,10 +22,10 @@ export interface ScreenInfo {
 }
 
 export function looksLikeTv({ userAgent, touchPoints, width, height }: ScreenInfo): boolean {
-  if (/\bmobile\b/i.test(userAgent) && !/smart-?tv/i.test(userAgent)) return false;
-  if (width < 900 || width <= height) return false;
-  if (touchPoints > 0) return false;
-  return TV_AGENT.test(userAgent) || /android/i.test(userAgent);
+  // Apps on Android TV call themselves "Mobile" too, so that word means nothing here.
+  if (TV_AGENT.test(userAgent)) return true;
+  // An Android box that hides its name: wide screen and nothing to touch.
+  return /android/i.test(userAgent) && touchPoints === 0 && width >= 800 && width > height;
 }
 
 export function isTvScreen(): boolean {

@@ -13,6 +13,9 @@ describe('looksLikeTv', () => {
   it.each([
     ['Android TV box', screen(`Mozilla/5.0 (Linux; Android 14; onn. 4K Pro Streaming Device) ${chrome}`, 0, 960, 540)],
     ['unnamed Android box', screen(`Mozilla/5.0 (Linux; Android 12; K) ${chrome}`, 0, 1280, 720)],
+    ['the xLab TV app', screen(`Mozilla/5.0 (Linux; Android 14; onn. 4K Pro Streaming Device Build/UKQ1) ${chrome.replace('Safari', 'Mobile Safari')}`, 0, 960, 540)],
+    ['a TV app that hides the device name', screen(`Mozilla/5.0 (Linux; Android 10; K) ${chrome.replace('Safari', 'Mobile Safari')}`, 0, 960, 540)],
+    ['a TV app before its window has a size', screen(`Mozilla/5.0 (Linux; Android 10; K) ${chrome} xLabTV`, 0, 0, 0)],
     ['LG', screen('Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 Chrome/108.0.0.0 Safari/537.36')],
     ['Samsung', screen('Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 TV Safari/537.36')],
     ['Fire TV', screen(`Mozilla/5.0 (Linux; Android 11; AFTKA) ${chrome}`)],
